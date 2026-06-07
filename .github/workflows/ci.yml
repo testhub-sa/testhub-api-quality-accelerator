@@ -40,22 +40,23 @@ jobs:
       - name: Run API Tests (${{ matrix.env }})
         run: npm run test:${{ matrix.env }}
         env:
-          # ── Core ──────────────────────────────────────────────
           ENV: ${{ matrix.env }}
-          BASE_URL: ${{ secrets[format('BASE_URL_{0}', upper(matrix.env))] }}
 
-          # ── API Key auth ───────────────────────────────────────
+          # Base URL — one secret per environment (BASE_URL_dev / BASE_URL_qa)
+          BASE_URL: ${{ matrix.env == 'dev' && secrets.BASE_URL_dev || secrets.BASE_URL_qa }}
+
+          # API Key auth
           API_KEY: ${{ secrets.API_KEY }}
           API_KEY_HEADER: ${{ vars.API_KEY_HEADER }}
 
-          # ── Basic auth ─────────────────────────────────────────
+          # Basic auth
           BASIC_USERNAME: ${{ secrets.BASIC_USERNAME }}
           BASIC_PASSWORD: ${{ secrets.BASIC_PASSWORD }}
 
-          # ── OAuth2 ─────────────────────────────────────────────
-          OAUTH2_TOKEN_URL: ${{ secrets[format('OAUTH2_TOKEN_URL_{0}', upper(matrix.env))] }}
-          CLIENT_ID: ${{ secrets[format('CLIENT_ID_{0}', upper(matrix.env))] }}
-          CLIENT_SECRET: ${{ secrets[format('CLIENT_SECRET_{0}', upper(matrix.env))] }}
+          # OAuth2 — one secret per environment
+          OAUTH2_TOKEN_URL: ${{ matrix.env == 'dev' && secrets.OAUTH2_TOKEN_URL_dev || secrets.OAUTH2_TOKEN_URL_qa }}
+          CLIENT_ID: ${{ matrix.env == 'dev' && secrets.CLIENT_ID_dev || secrets.CLIENT_ID_qa }}
+          CLIENT_SECRET: ${{ matrix.env == 'dev' && secrets.CLIENT_SECRET_dev || secrets.CLIENT_SECRET_qa }}
           OAUTH2_SCOPE: ${{ vars.OAUTH2_SCOPE }}
 
       - name: Upload Ortoni HTML Report
