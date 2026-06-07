@@ -1,0 +1,13 @@
+{
+    "data": {
+        "id": "__GT__:0",
+        "email": "__REGEX__:.*@reqres.in",
+        "first_name": "__NOT_NULL__",
+        "last_name": "__NOT_NULL__",
+        "avatar": "__STARTS_WITH__:https"
+    },
+    "support": {
+        "url": "__DEFINED__",
+        "text": "__NOT_EMPTY__"
+    }
+}
