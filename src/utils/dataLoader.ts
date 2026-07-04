@@ -7,10 +7,17 @@ interface ExcelRow {
     endpoint: string;
     method: string;
     expectedStatus: number;
-    requestBody?: string;  // JSON string — parsed to object when present
-    expectedFile?: string; // path to JSON file for SmartComparator
-    authType?: string;     // apikey | basic | oauth2 | none | (empty = RequestBuilder defaults)
-    headers?: string;      // JSON string of custom headers e.g. {"Accept":"application/json"}
+    service?: string;           // named service key from env.yaml services map
+    requestBody?: string;
+    expectedFile?: string;
+    authType?: string;
+    headers?: string;
+    maxResponseMs?: number;     // fail if response exceeds this threshold (ms)
+    cleanupEndpoint?: string;   // endpoint to call after test (e.g. DELETE /api/users/{{ctx:id}})
+    cleanupMethod?: string;     // HTTP method for cleanup (default: DELETE)
+    extractField?: string;      // dotted path to extract from response body: e.g. "data.id"
+    injectAs?: string;          // ContextStore key to store the extracted value under
+    contractFile?: string;      // path to OpenAPI spec for contract validation
 }
 
 interface MockExcelRow {
@@ -27,67 +34,57 @@ interface MockExcelRow {
     flakyCallsToFail?: number;
     expectedStatus: number;
     expectedFile?: string;
-    expectedHeaders?: string;    // JSON — response headers to assert
-    expectedCallCount?: number;  // assert how many times the mock was hit
-    expectedMinDurationMs?: number; // assert minimum response time
+    expectedHeaders?: string;
+    expectedCallCount?: number;
+    expectedMinDurationMs?: number;
 }
+
+const has = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
 
 export class DataLoader {
 
     static loadYAML(path: string) {
-
-        return yaml.load(
-            fs.readFileSync(path, 'utf-8')
-        );
-
+        return yaml.load(fs.readFileSync(path, 'utf-8'));
     }
 
-    static loadExcel(
-        filePath: string,
-        sheetName: string
-    ) {
-
-        const workbook =
-            xlsx.readFile(filePath);
-
-        const worksheet =
-            workbook.Sheets[sheetName];
-
-        const rows =
-            xlsx.utils.sheet_to_json<ExcelRow>(
-                worksheet
-            );
+    static loadExcel(filePath: string, sheetName: string) {
+        const workbook  = xlsx.readFile(filePath);
+        const worksheet = workbook.Sheets[sheetName];
+        const rows      = xlsx.utils.sheet_to_json<ExcelRow>(worksheet);
 
         return rows.map(row => ({
-            name:        row.name,
-            endpoint:    row.endpoint,
-            method:      row.method,
-            authType:    row.authType  || undefined,
-            headers:     row.headers   ? JSON.parse(String(row.headers))     : undefined,
-            requestBody: row.requestBody ? JSON.parse(String(row.requestBody)) : undefined,
+            name:             row.name,
+            endpoint:         row.endpoint,
+            method:           row.method,
+            service:          has(row.service)          ? row.service          : undefined,
+            authType:         has(row.authType)         ? row.authType         : undefined,
+            headers:          has(row.headers)          ? JSON.parse(String(row.headers))     : undefined,
+            requestBody:      has(row.requestBody)      ? JSON.parse(String(row.requestBody)) : undefined,
+            cleanupEndpoint:  has(row.cleanupEndpoint)  ? row.cleanupEndpoint  : undefined,
+            cleanupMethod:    has(row.cleanupMethod)    ? row.cleanupMethod    : 'DELETE',
+            extractField:     has(row.extractField)     ? row.extractField     : undefined,
+            injectAs:         has(row.injectAs)         ? row.injectAs         : undefined,
+            contractFile:     has(row.contractFile)     ? row.contractFile     : undefined,
             expected: {
-                status: Number(row.expectedStatus),
-                ...(row.expectedFile ? { file: row.expectedFile } : {})
+                status:        Number(row.expectedStatus),
+                file:          has(row.expectedFile)    ? row.expectedFile     : undefined,
+                maxResponseMs: has(row.maxResponseMs)   ? Number(row.maxResponseMs) : undefined
             }
         }));
-
     }
 
     static loadMockExcel(filePath: string, sheetName: string) {
-        const workbook = xlsx.readFile(filePath);
+        const workbook  = xlsx.readFile(filePath);
         const worksheet = workbook.Sheets[sheetName];
-        const rows = xlsx.utils.sheet_to_json<MockExcelRow>(worksheet);
-
-        // Treat undefined, null and empty string all as "not provided"
-        const has = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
+        const rows      = xlsx.utils.sheet_to_json<MockExcelRow>(worksheet);
 
         return rows.map(row => ({
             name:        row.name,
             endpoint:    row.endpoint,
             method:      row.method,
             authType:    has(row.authType)    ? row.authType    : undefined,
-            headers:     has(row.headers)     ? JSON.parse(String(row.headers))    : undefined,
-            requestBody: has(row.requestBody) ? JSON.parse(String(row.requestBody)): undefined,
+            headers:     has(row.headers)     ? JSON.parse(String(row.headers))     : undefined,
+            requestBody: has(row.requestBody) ? JSON.parse(String(row.requestBody)) : undefined,
             mock: {
                 status:           Number(row.mockStatus ?? 200),
                 body:             has(row.mockBody)    ? JSON.parse(String(row.mockBody))    : undefined,
@@ -104,5 +101,4 @@ export class DataLoader {
             }
         }));
     }
-
 }

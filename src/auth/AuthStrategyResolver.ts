@@ -2,6 +2,8 @@ import { AuthStrategy } from './AuthStrategy';
 import { ApiKeyAuth } from './ApiKeyAuth';
 import { BasicAuth } from './BasicAuth';
 import { OAuth2ClientCredentials } from './OAuth2ClientCredentials';
+import { MulesoftAuth } from './MulesoftAuth';
+import { SalesforceAuth } from './SalesforceAuth';
 
 /**
  * Maps an authType string (from Excel / YAML) to the correct AuthStrategy.
@@ -37,6 +39,23 @@ export class AuthStrategyResolver {
                     clientId:     process.env.CLIENT_ID!,
                     clientSecret: process.env.CLIENT_SECRET!,
                     scope:        process.env.OAUTH2_SCOPE
+                });
+
+            case 'mulesoft':
+                return new MulesoftAuth({
+                    tokenUrl:     process.env.MULESOFT_TOKEN_URL!,
+                    clientId:     process.env.MULESOFT_CLIENT_ID!,
+                    clientSecret: process.env.MULESOFT_CLIENT_SECRET!,
+                    scope:        process.env.MULESOFT_SCOPE
+                });
+
+            case 'salesforce':
+                return new SalesforceAuth({
+                    tokenUrl:     process.env.SF_TOKEN_URL!,
+                    clientId:     process.env.SF_CLIENT_ID!,
+                    clientSecret: process.env.SF_CLIENT_SECRET!,
+                    username:     process.env.SF_USERNAME,
+                    password:     process.env.SF_PASSWORD
                 });
 
             case 'none':

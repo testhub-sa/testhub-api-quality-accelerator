@@ -4,7 +4,9 @@
   "main": "index.js",
   "scripts": {
     "test:dev": "cross-env ENV=dev playwright test",
-    "test:qa": "cross-env ENV=qa playwright test"
+    "test:qa": "cross-env ENV=qa playwright test",
+    "test:sit": "cross-env ENV=sit playwright test",
+    "new-api": "ts-node scripts/scaffold.ts"
   },
   "keywords": [],
   "author": "",

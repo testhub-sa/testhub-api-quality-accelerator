@@ -1,4 +1,5 @@
-import SwaggerParser from 'swagger-parser';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const SwaggerParser = require('swagger-parser');
 import OpenAPIResponseValidator from 'openapi-response-validator';
 
 export class ContractValidator {

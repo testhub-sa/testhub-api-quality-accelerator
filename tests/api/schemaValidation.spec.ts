@@ -8,8 +8,6 @@ import { AuthStrategyResolver } from '../../src/auth/AuthStrategyResolver';
 import { ReportHelper } from '../../src/utils/reportHelper';
 import { Config } from '../../config/config';
 
-const CONTRACT_SPEC = 'contracts/openapi/user.yaml';
-
 const testData = DataLoader.loadExcel('test-data/excel/user.xlsx', 'Sheet1');
 
 test.describe('Schema / Contract Validation', () => {
@@ -18,15 +16,15 @@ test.describe('Schema / Contract Validation', () => {
 
         test(`[${row.method}] ${row.name}`, async ({}, testInfo) => {
 
-            const client = new APIClient();
+            const client  = new APIClient();
             await client.init();
 
-            const env = Config.getEnv();
-            const auth = AuthStrategyResolver.resolve(row.authType);
+            const baseUrl = Config.getServiceUrl(row.service);
+            const auth    = AuthStrategyResolver.resolve(row.authType);
 
             // ── STEP 1: Build Request ──────────────────────────────────────
             const request = await test.step('Build Request', () =>
-                RequestBuilder.build(row, env.baseUrl, auth)
+                RequestBuilder.build(row, baseUrl, auth)
             );
 
             ReportHelper.attachRequest(testInfo, request);
@@ -37,7 +35,7 @@ test.describe('Schema / Contract Validation', () => {
             );
 
             const status = response.status();
-            const body = status !== 204 ? await response.json() : null;
+            const body   = status !== 204 ? await response.json() : null;
 
             ReportHelper.attachResponse(testInfo, status, body);
 
@@ -50,22 +48,18 @@ test.describe('Schema / Contract Validation', () => {
             });
 
             // ── STEP 4: Validate Response Against OpenAPI Contract ─────────
+            // Prefers contractFile from Excel row; falls back to legacy user.yaml
+            const specPath = row.contractFile ?? 'contracts/openapi/user.yaml';
+
             if (body) {
-                await test.step('Validate Response Schema (OpenAPI)', async () => {
+                await test.step(`Validate Schema (${specPath})`, async () => {
                     try {
-                        await ContractValidator.validate(
-                            CONTRACT_SPEC,
-                            row.endpoint,
-                            row.method,
-                            status,
-                            body
-                        );
+                        await ContractValidator.validate(specPath, row.endpoint, row.method, status, body);
                     } catch (err: any) {
-                        // No schema defined for this endpoint — skip, don't fail
                         if (err.message?.startsWith('No schema found')) {
                             testInfo.annotations.push({
                                 type: 'Schema',
-                                description: `No contract defined for ${row.method} ${row.endpoint} — skipped`
+                                description: `No contract defined for ${row.method} ${row.endpoint} in ${specPath} — skipped`
                             });
                             return;
                         }

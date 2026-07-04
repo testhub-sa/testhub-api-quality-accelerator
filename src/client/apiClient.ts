@@ -6,7 +6,11 @@ const MAX_RETRIES = 3;
 const BASE_RETRY_DELAY_MS = 1000;
 
 class AxiosResponseWrapper {
-    constructor(private response: AxiosResponse) {}
+    readonly elapsedMs: number;
+
+    constructor(private response: AxiosResponse, elapsedMs: number) {
+        this.elapsedMs = elapsedMs;
+    }
 
     status(): number {
         return this.response.status;
@@ -22,7 +26,6 @@ class AxiosResponseWrapper {
 }
 
 export class APIClient {
-    // init() kept for backward compatibility — Axios needs no context setup
     async init(): Promise<void> {}
 
     async send(requestOptions: any): Promise<AxiosResponseWrapper> {
@@ -31,6 +34,7 @@ export class APIClient {
         Logger.request(method, url, headers, body);
 
         let response!: AxiosResponse;
+        const start = Date.now();
 
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             response = await axios({
@@ -38,7 +42,6 @@ export class APIClient {
                 method,
                 headers,
                 data: body,
-                // Don't throw on 4xx/5xx — let tests assert the status themselves
                 validateStatus: () => true
             });
 
@@ -51,7 +54,8 @@ export class APIClient {
             await new Promise(r => setTimeout(r, delay));
         }
 
+        const elapsedMs = Date.now() - start;
         Logger.response(response.status, url, response.data);
-        return new AxiosResponseWrapper(response);
+        return new AxiosResponseWrapper(response, elapsedMs);
     }
 }
