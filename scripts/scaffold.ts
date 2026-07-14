@@ -5,6 +5,7 @@
  * Creates:
  *   test-data/excel/<api-name>-tests.xlsx   — Excel template with all columns pre-filled
  *   test-data/json/<api-name>/              — folder for expected response JSON files
+ *   test-data/request/json/<api-name>/      — folder for request payload JSON files
  *   contracts/openapi/<api-name>.yaml       — OpenAPI spec stub
  *   tests/api/<api-name>.spec.ts            — ready-to-run Playwright spec
  */
@@ -21,16 +22,17 @@ if (!apiName || !/^[a-z][a-z0-9-]*$/.test(apiName)) {
     process.exit(1);
 }
 
-const root         = path.resolve(__dirname, '..');
-const excelPath    = path.join(root, 'test-data', 'excel', `${apiName}-tests.xlsx`);
-const jsonDir      = path.join(root, 'test-data', 'json', apiName);
-const contractPath = path.join(root, 'contracts', 'openapi', `${apiName}.yaml`);
-const specPath     = path.join(root, 'tests', 'api', `${apiName}.spec.ts`);
+const root          = path.resolve(__dirname, '..');
+const excelPath     = path.join(root, 'test-data', 'excel', `${apiName}-tests.xlsx`);
+const jsonDir       = path.join(root, 'test-data', 'json', apiName);
+const requestJsonDir = path.join(root, 'test-data', 'request', 'json', apiName);
+const contractPath  = path.join(root, 'contracts', 'openapi', `${apiName}.yaml`);
+const specPath      = path.join(root, 'tests', 'api', `${apiName}.spec.ts`);
 
 // ── 1. Excel template ──────────────────────────────────────────────────────
 const headers = [
     'name', 'endpoint', 'method', 'expectedStatus',
-    'service', 'authType', 'headers', 'requestBody',
+    'service', 'authType', 'headers', 'requestBodyFile',
     'expectedFile', 'maxResponseMs',
     'cleanupEndpoint', 'cleanupMethod',
     'extractField', 'injectAs',
@@ -67,6 +69,17 @@ fs.writeFileSync(
     JSON.stringify(placeholderJson, null, 2)
 );
 console.log(`✓ JSON folder      → ${jsonDir}/`);
+
+// ── 2b. JSON request-payload folder ────────────────────────────────────────
+fs.mkdirSync(requestJsonDir, { recursive: true });
+const placeholderRequest = {
+    _comment: 'Add request payload JSON files here and reference them via the requestBodyFile column.'
+};
+fs.writeFileSync(
+    path.join(requestJsonDir, `create-${apiName}.json`),
+    JSON.stringify(placeholderRequest, null, 2)
+);
+console.log(`✓ Request folder   → ${requestJsonDir}/`);
 
 // ── 3. OpenAPI contract stub ───────────────────────────────────────────────
 if (!fs.existsSync(contractPath)) {
@@ -209,5 +222,6 @@ if (fs.existsSync(specPath)) {
 console.log(`\nDone! Next steps:`);
 console.log(`  1. Open test-data/excel/${apiName}-tests.xlsx and add your test rows`);
 console.log(`  2. Add expected JSON files to test-data/json/${apiName}/`);
-console.log(`  3. Update contracts/openapi/${apiName}.yaml with your API schema`);
-console.log(`  4. Run: npm run test:dev -- --grep "${apiName}"`);
+console.log(`  3. Add request payload JSON files to test-data/request/json/${apiName}/ and reference them via requestBodyFile`);
+console.log(`  4. Update contracts/openapi/${apiName}.yaml with your API schema`);
+console.log(`  5. Run: npm run test:dev -- --grep "${apiName}"`);

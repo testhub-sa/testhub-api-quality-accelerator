@@ -8,7 +8,7 @@ interface ExcelRow {
     method: string;
     expectedStatus: number;
     service?: string;           // named service key from env.yaml services map
-    requestBody?: string;
+    requestBodyFile?: string;   // path to JSON file under test-data/request/json holding the request payload
     expectedFile?: string;
     authType?: string;
     headers?: string;
@@ -24,7 +24,7 @@ interface MockExcelRow {
     name: string;
     endpoint: string;
     method: string;
-    requestBody?: string;
+    requestBodyFile?: string;   // path to JSON file under test-data/request/json holding the request payload
     authType?: string;
     headers?: string;
     mockStatus: number;
@@ -40,6 +40,9 @@ interface MockExcelRow {
 }
 
 const has = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
+
+const loadRequestBody = (requestBodyFile?: string) =>
+    has(requestBodyFile) ? JSON.parse(fs.readFileSync(requestBodyFile!, 'utf-8')) : undefined;
 
 export class DataLoader {
 
@@ -59,7 +62,7 @@ export class DataLoader {
             service:          has(row.service)          ? row.service          : undefined,
             authType:         has(row.authType)         ? row.authType         : undefined,
             headers:          has(row.headers)          ? JSON.parse(String(row.headers))     : undefined,
-            requestBody:      has(row.requestBody)      ? JSON.parse(String(row.requestBody)) : undefined,
+            requestBody:      loadRequestBody(row.requestBodyFile),
             cleanupEndpoint:  has(row.cleanupEndpoint)  ? row.cleanupEndpoint  : undefined,
             cleanupMethod:    has(row.cleanupMethod)    ? row.cleanupMethod    : 'DELETE',
             extractField:     has(row.extractField)     ? row.extractField     : undefined,
@@ -84,7 +87,7 @@ export class DataLoader {
             method:      row.method,
             authType:    has(row.authType)    ? row.authType    : undefined,
             headers:     has(row.headers)     ? JSON.parse(String(row.headers))     : undefined,
-            requestBody: has(row.requestBody) ? JSON.parse(String(row.requestBody)) : undefined,
+            requestBody: loadRequestBody(row.requestBodyFile),
             mock: {
                 status:           Number(row.mockStatus ?? 200),
                 body:             has(row.mockBody)    ? JSON.parse(String(row.mockBody))    : undefined,

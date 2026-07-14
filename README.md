@@ -178,6 +178,7 @@ npm run new-api orders
 This creates:
 - `test-data/excel/orders-tests.xlsx` — Excel template with all columns pre-filled
 - `test-data/json/orders/` — folder for expected response JSON files
+- `test-data/request/json/orders/` — folder for request payload JSON files
 - `contracts/openapi/orders.yaml` — OpenAPI spec stub
 - `tests/api/orders.spec.ts` — ready-to-run Playwright spec
 
@@ -215,6 +216,7 @@ npm run new-api <api-name>
 |---|---|
 | `test-data/excel/<api-name>-tests.xlsx` | Excel file with all column headers ready |
 | `test-data/json/<api-name>/` | Folder for SmartComparator expected JSON files |
+| `test-data/request/json/<api-name>/` | Folder for request payload JSON files |
 | `contracts/openapi/<api-name>.yaml` | OpenAPI spec stub to fill in |
 | `tests/api/<api-name>.spec.ts` | Fully wired Playwright spec — ready to run |
 
@@ -223,7 +225,8 @@ npm run new-api <api-name>
 1. Open the Excel file — add one row per test case
 2. Fill in `contracts/openapi/<api-name>.yaml` if you want contract validation
 3. For each row with an `expectedFile`, create the JSON file under `test-data/json/<api-name>/`
-4. Run: `npm run test:dev -- --grep "<api-name>"`
+4. For each row with a `requestBodyFile` (POST/PUT/PATCH), create the payload JSON file under `test-data/request/json/<api-name>/`
+5. Run: `npm run test:dev -- --grep "<api-name>"`
 
 ---
 
@@ -246,7 +249,7 @@ File: `test-data/excel/crud-tests.xlsx`, sheet: `CRUD`
 | `service` | `mulesoft` *(or leave blank for default baseUrl)* |
 | `authType` | `oauth2` |
 | `headers` | `{"Accept":"application/json"}` |
-| `requestBody` | *(leave blank for GET)* |
+| `requestBodyFile` | *(leave blank for GET)* |
 | `expectedFile` | `test-data/json/get-order.json` *(optional)* |
 | `maxResponseMs` | `3000` *(optional — fail if response takes longer)* |
 | `extractField` | `data.id` *(optional — extract value for chaining)* |
@@ -266,6 +269,18 @@ Create `test-data/json/get-order.json`:
     "total": "__GTE__:0"
 }
 ```
+
+**Step 3b — Create the request payload JSON file** *(only if `requestBodyFile` is set, e.g. POST/PUT/PATCH)*
+
+Create `test-data/request/json/create-order.json`:
+```json
+{
+    "customerId": "{{ctx:customerId}}",
+    "items": [{ "sku": "ABC123", "qty": 2 }]
+}
+```
+
+Then set `requestBodyFile` in the Excel row to `test-data/request/json/create-order.json`.
 
 **Step 4 — Run**
 
@@ -423,7 +438,7 @@ All columns supported in `DataLoader.loadExcel()`. Use in any Excel test data fi
 | `service` | No | string | Named service key from `env.yaml` e.g. `mulesoft`, `salesforce`, `generic`. Leave blank to use `baseUrl` |
 | `authType` | No | string | See [Authentication](#authentication). Leave blank to use RequestBuilder defaults |
 | `headers` | No | JSON | Custom request headers e.g. `{"Accept":"application/json","X-Tenant":"abc"}` |
-| `requestBody` | No | JSON | Request body for POST/PUT/PATCH — supports template variables |
+| `requestBodyFile` | No | string | Path to a JSON file holding the request body for POST/PUT/PATCH e.g. `test-data/request/json/create-order.json` — contents support template variables |
 | `expectedFile` | No | string | Path to SmartComparator JSON file e.g. `test-data/json/orders/get-order.json` |
 | `maxResponseMs` | No | number | Maximum allowed response time in milliseconds. Test fails if exceeded |
 | `extractField` | No | string | Dotted path to extract from response body e.g. `data.id`, `result.token` |
@@ -549,7 +564,7 @@ case 'mycustom':
 
 ## Template Variables
 
-Template variables are resolved automatically in the `endpoint`, `requestBody`, and `headers` Excel columns at test runtime.
+Template variables are resolved automatically in the `endpoint` and `headers` Excel columns, and in the contents of the JSON file referenced by `requestBodyFile`, at test runtime.
 
 ### Supported tokens
 
@@ -564,7 +579,7 @@ Template variables are resolved automatically in the `endpoint`, `requestBody`, 
 
 ### Example usage in Excel
 
-**`requestBody` column:**
+**JSON file referenced by `requestBodyFile`:**
 ```json
 {"name": "User_{{uuid}}", "createdAt": "{{isoDate}}", "tenantId": "{{env:TENANT_ID}}"}
 ```

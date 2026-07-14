@@ -155,7 +155,7 @@ Each row is one test case. The columns are:
 | `endpoint` | The API path (appended to the base URL) | /api/users/2 |
 | `method` | HTTP verb | GET, POST, PUT, DELETE |
 | `expectedStatus` | The HTTP status code you expect back | 200 |
-| `requestBody` | JSON payload as a string (optional) | `{"name":"Alice"}` |
+| `requestBodyFile` | Path to a JSON file holding the request payload (optional) | test-data/request/json/create-user.json |
 | `expectedFile` | Path to a JSON file to compare the response against (optional) | test-data/json/get-user.json |
 | `authType` | Which authentication to use (optional — see below) | apikey |
 | `headers` | Extra request headers as a JSON string (optional) | `{"Accept":"application/json"}` |
