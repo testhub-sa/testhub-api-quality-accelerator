@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TestHub · API Studio</title>
+<style>
+  /* ─────────────────────────────────────────────────────────────────────────
+     TestHub API Studio
+     Design thesis: this is an INSTRUMENT that produces evidence, not a form.
+     The page is a bench: a control panel on the left, a live-cut readout on the
+     right. Palette is TestHub's own (charcoal + vermilion→amber heat gradient),
+     used because it's the brand, not a default. Type: Archivo for the
+     instrument face (display + labels), Sora for body, JetBrains Mono for
+     everything that is
+     data — because what this tool emits IS data, and it should look like it.
+     Signature: the "heat seam" — a thin gradient rail down the readout that
+     glows where a parity defect would surface. Restraint everywhere else.
+  ───────────────────────────────────────────────────────────────────────── */
+  @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Sora:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --void: #0a0a0c;
+    --panel: #141418;
+    --panel-2: #1c1c22;
+    --line: #2a2a32;
+    --line-bright: #3a3a44;
+    --ink: #f4f4f6;
+    --ink-dim: #9a9aa6;
+    --ink-faint: #62626e;
+    --heat-1: #FC7001;   /* vermilion */
+    --heat-2: #F52B2B;
+    --heat-3: #D21F23;   /* amber */
+    --ok: #3ad29f;
+    --block: #ff4d4d;
+    --cond: #ffb347;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --disp: 'Archivo', system-ui, sans-serif;
+    --body: 'Sora', system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--body, var(--disp));
+    line-height: 1.5;
+    min-height: 100vh;
+    background-image:
+      radial-gradient(1200px 400px at 85% -5%, rgba(252,112,1,0.06), transparent),
+      radial-gradient(900px 300px at 10% 105%, rgba(210,31,35,0.04), transparent);
+  }
+
+  /* ── Masthead ─────────────────────────────────────────────────────────── */
+  header {
+    border-bottom: 1px solid var(--line);
+    padding: 22px 32px;
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand .mark {
+    width: 22px; height: 22px; border-radius: 5px;
+    background: linear-gradient(135deg, var(--heat-1), var(--heat-3));
+    display: inline-block;
+    box-shadow: 0 0 18px rgba(245,43,43,0.4);
+  }
+  .brand .th-logo{height:30px;width:auto;flex-shrink:0;display:block} .brand-suffix{color:var(--ink-dim);font-weight:600;padding-left:12px;border-left:1px solid var(--line)}
+  .brand b { color: var(--heat-2); font-weight: 700; }
+  .masthead-sub {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.04em;
+  }
+  .masthead-spacer { flex: 1; }
+  .masthead-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-dim);
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+
+  /* ── Mode switch ──────────────────────────────────────────────────────── */
+  .modebar {
+    padding: 20px 32px 0;
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .mode {
+    flex: 1;
+    max-width: 420px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    border-bottom: none;
+    padding: 16px 18px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+    position: relative;
+  }
+  .mode:hover { background: var(--panel-2); }
+  .mode[aria-selected="true"] {
+    background: var(--panel-2);
+    border-color: var(--line-bright);
+  }
+  .mode[aria-selected="true"]::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+    background: linear-gradient(90deg, var(--heat-1), var(--heat-3));
+    border-radius: 2px 2px 0 0;
+  }
+  .mode h2 {
+    font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .mode .badge {
+    font-family: var(--mono); font-size: 10px; font-weight: 500;
+    padding: 2px 7px; border-radius: 4px; letter-spacing: 0.03em;
+  }
+  .mode.parity .badge { background: rgba(252,112,1,0.16); color: var(--heat-1); }
+  .mode.func .badge { background: rgba(154,154,166,0.14); color: var(--ink-dim); }
+  .mode p { font-size: 12.5px; color: var(--ink-dim); margin-top: 6px; line-height: 1.45; }
+
+  /* ── Bench layout ─────────────────────────────────────────────────────── */
+  .bench {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    border-top: 1px solid var(--line-bright);
+    margin: 0 32px 40px;
+    background: var(--panel);
+    border: 1px solid var(--line-bright);
+    border-radius: 0 0 14px 14px;
+    overflow: hidden;
+    min-height: 520px;
+  }
+  .controls { padding: 26px 28px; border-right: 1px solid var(--line); }
+  .readout {
+    background: var(--void);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .section-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 4px 0 16px;
+  }
+  .section-label.mt { margin-top: 28px; }
+
+  /* ── Fields ───────────────────────────────────────────────────────────── */
+  .field { margin-bottom: 15px; }
+  .field.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .field.row3 { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+  label {
+    display: block;
+    font-size: 12px;
+    color: var(--ink-dim);
+    margin-bottom: 5px;
+    font-weight: 500;
+  }
+  label .req { color: var(--heat-2); }
+  label .hint { color: var(--ink-faint); font-weight: 400; font-family: var(--mono); font-size: 10.5px; }
+  input, select, textarea {
+    width: 100%;
+    background: var(--void);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 10px 12px;
+    transition: border-color .12s, box-shadow .12s;
+  }
+  input::placeholder, textarea::placeholder { color: var(--ink-faint); }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--heat-2);
+    box-shadow: 0 0 0 3px rgba(255,106,43,0.12);
+  }
+  textarea { resize: vertical; min-height: 62px; line-height: 1.5; }
+  select { cursor: pointer; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%239a9aa6' d='M6 8L0 0h12z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px;
+  }
+  .parity-only { display: none; }
+  body[data-mode="parity"] .parity-only { display: block; }
+  body[data-mode="parity"] .field.row2.parity-only { display: grid; }
+  body[data-mode="functional"] .func-only { display: block; }
+  body[data-mode="parity"] .func-only { display: none; }
+
+  /* ── Preset chips (the demo shortcut) ─────────────────────────────────── */
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .preset {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--panel-2); border: 1px solid var(--line);
+    color: var(--ink-dim); padding: 7px 12px; border-radius: 999px;
+    cursor: pointer; transition: all .12s;
+  }
+  .preset:hover { border-color: var(--heat-2); color: var(--ink); }
+  .preset.hot { border-color: rgba(252,112,1,0.4); color: var(--heat-1); }
+  .preset.hot:hover { background: rgba(252,112,1,0.1); }
+
+  /* ── Readout ──────────────────────────────────────────────────────────── */
+  .heat-seam {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--heat-1), var(--heat-3));
+    opacity: 0.5;
+  }
+  .readout-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 24px 14px; border-bottom: 1px solid var(--line);
+  }
+  .readout-head .rl {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--ink-faint);
+  }
+  .verdict-pill {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    padding: 4px 11px; border-radius: 5px; letter-spacing: 0.04em;
+    border: 1px solid var(--line);
+    color: var(--ink-dim);
+  }
+  .verdict-pill.ready { color: var(--ok); border-color: rgba(58,210,159,0.4); background: rgba(58,210,159,0.08); }
+  .verdict-pill.block { color: var(--block); border-color: rgba(255,77,77,0.4); background: rgba(255,77,77,0.08); }
+  .verdict-pill.cond  { color: var(--cond); border-color: rgba(255,179,71,0.4); background: rgba(255,179,71,0.08); }
+
+  pre.out {
+    flex: 1; margin: 0; padding: 20px 24px; overflow: auto;
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+    color: var(--ink); white-space: pre; tab-size: 2;
+  }
+  .tok-key { color: var(--heat-1); }
+  .tok-str { color: #9fd0ff; }
+  .tok-num { color: var(--ok); }
+  .tok-punc { color: var(--ink-faint); }
+  .tok-note { color: var(--ink-faint); font-style: italic; }
+
+  .readout-foot {
+    border-top: 1px solid var(--line);
+    padding: 14px 24px;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  }
+  .btn {
+    font-family: var(--mono); font-size: 12px; font-weight: 500;
+    padding: 9px 16px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line-bright); background: var(--panel-2);
+    color: var(--ink); transition: all .12s;
+  }
+  .btn:hover { border-color: var(--ink-dim); }
+  .btn.primary {
+    border: none;
+    background: linear-gradient(135deg, var(--heat-1), var(--heat-3));
+    color: #14100c; font-weight: 600;
+  }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .foot-note { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); margin-left: auto; }
+
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--panel-2); border: 1px solid var(--line-bright);
+    color: var(--ink); font-family: var(--mono); font-size: 12.5px;
+    padding: 12px 20px; border-radius: 10px; opacity: 0;
+    transition: transform .25s cubic-bezier(.2,.8,.2,1), opacity .25s;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* explainer under the bench */
+  .explainer {
+    margin: 0 32px 48px; padding: 22px 26px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px;
+  }
+  .explainer .col h3 { font-size: 13px; font-weight: 600; margin-bottom: 7px; display: flex; align-items: center; gap: 8px; }
+  .explainer .col h3 .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .explainer .col p { font-size: 12.5px; color: var(--ink-dim); line-height: 1.5; }
+
+  @media (max-width: 860px) {
+    .bench { grid-template-columns: 1fr; }
+    .controls { border-right: none; border-bottom: 1px solid var(--line); }
+    .modebar { flex-direction: column; }
+    .mode { max-width: none; border-radius: 12px; border-bottom: 1px solid var(--line); }
+    .explainer { grid-template-columns: 1fr; }
+    .readout { min-height: 340px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  :focus-visible { outline: 2px solid var(--heat-2); outline-offset: 2px; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body data-mode="parity">
+
+<header>
+  <div class="brand"><img class="th-logo" alt="TestHub" src="data:image/png;base64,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"><span class="brand-suffix">API Studio</span></div>
+  <div class="masthead-sub">row builder · migration assurance</div>
+  <div class="masthead-spacer"></div>
+  <div class="masthead-tag">emits framework-ready rows</div>
+</header>
+
+<div class="modebar" role="tablist" aria-label="Row type">
+  <div class="mode parity" role="tab" aria-selected="true" tabindex="0" data-mode="parity">
+    <h2>Migration parity <span class="badge">HEADLINE</span></h2>
+    <p>Send one request to the legacy system and the MuleSoft system, and prove they behave identically. Catches drift no single-sided test can.</p>
+  </div>
+  <div class="mode func" role="tab" aria-selected="false" tabindex="0" data-mode="functional">
+    <h2>Functional check <span class="badge">STANDARD</span></h2>
+    <p>Send one request to one service and check status, body, and timing against what you expect. The accelerator's original row.</p>
+  </div>
+</div>
+
+<div class="bench">
+  <!-- CONTROLS ─────────────────────────────────────────────────────────── -->
+  <div class="controls">
+    <div class="presets" id="presets">
+      <button class="preset hot" data-preset="bankers">⚡ Banker's rounding defect</button>
+      <button class="preset" data-preset="clean">Clean parity</button>
+      <button class="preset" data-preset="reset">Reset</button>
+    </div>
+
+    <div class="section-label">The call</div>
+
+    <div class="field">
+      <label>Service name <span class="req">*</span> <span class="hint">rows are named from this · e.g. NHupdatePauseCardV1 → "NHupdatePauseCardV1 - Missing name"</span></label>
+      <input id="f-name" placeholder="NHupdatePauseCardV1">
+    </div>
+
+    <div class="field row3">
+      <div>
+        <label>Method <span class="req">*</span></label>
+        <select id="f-method">
+          <option>GET</option><option>POST</option><option>PUT</option>
+          <option>PATCH</option><option>DELETE</option>
+        </select>
+      </div>
+      <div>
+        <label>Endpoint <span class="req">*</span> <span class="hint">path + query</span></label>
+        <input id="f-endpoint" placeholder="/calculate/divide?a=7&b=2">
+      </div>
+    </div>
+
+    <!-- parity services -->
+    <div class="field row2 parity-only">
+      <div>
+        <label>Legacy service <span class="req">*</span> <span class="hint">env.yaml key</span></label>
+        <input id="f-legacy" placeholder="legacy-calc">
+      </div>
+      <div>
+        <label>MuleSoft service <span class="req">*</span> <span class="hint">env.yaml key</span></label>
+        <input id="f-candidate" placeholder="mulesoft-calc">
+      </div>
+    </div>
+
+    <!-- functional service -->
+    <div class="field func-only">
+      <label>Service <span class="hint">env.yaml key · blank = default baseUrl</span></label>
+      <input id="f-service" placeholder="mulesoft">
+    </div>
+
+    <div class="field">
+      <label>Auth type <span class="hint">blank = .env defaults · none = no auth at all</span></label>
+      <select id="f-auth">
+        <option value="">(default — .env credentials)</option>
+        <option value="none">none — no auth headers</option>
+        <option value="oauth2">oauth2</option>
+        <option value="mulesoft">mulesoft</option>
+        <option value="salesforce">salesforce</option>
+        <option value="apikey">apikey</option>
+        <option value="basic">basic</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>Headers <span class="hint">JSON · auto Content-Type for body methods</span></label>
+      <input id="f-headers" placeholder='{"Accept":"application/json"}'>
+    </div>
+
+    <div class="field" id="body-field" style="display:none">
+      <label>Request body <span class="hint">JSON · saved to test-data/request/json/ and wired via requestBodyFile</span></label>
+      <textarea id="f-body" placeholder='{ "amount": 100 }'></textarea>
+      <label>Request body file <span class="hint">blank = auto from suite + name · or point at an existing payload to reuse it (parameterization)</span></label>
+      <input id="f-bodyfile" placeholder="test-data/request/json/orders/create-order.json">
+    </div>
+
+    <!-- functional expectations -->
+    <div class="func-only">
+      <div class="section-label mt">Expectations</div>
+      <div class="field row2">
+        <div>
+          <label>Expected status <span class="req">*</span> <span class="hint">happy path only — negative statuses are generated</span></label>
+          <select id="f-status">
+            <option>200</option><option>201</option><option>202</option>
+            <option>204</option><option>207</option>
+          </select>
+        </div>
+        <div>
+          <label>Max response ms <span class="hint">optional</span></label>
+          <input id="f-maxms" placeholder="3000">
+        </div>
+      </div>
+      <div class="field">
+        <label>Expected response JSON <span class="hint">response validation · 18 operators: __IGNORE__ __NOT_NULL__ __DEFINED__ __NOT_EMPTY__ __TYPE__: __REGEX__: __GT__: __GTE__: __LT__: __LTE__: __BETWEEN__: __CONTAINS__: __STARTS_WITH__: __ENDS_WITH__: __ONE_OF__: __LENGTH__: __ARRAY_CONTAINS__:</span></label>
+        <textarea id="f-expected" placeholder='{ "data": { "id": "__DEFINED__", "name": "morpheus" } }'></textarea>
+      </div>
+      <div class="field">
+        <label>Expected body file <span class="hint">auto-filled when Expected response JSON is set</span></label>
+        <input id="f-expfile" placeholder="test-data/json/get-order.json">
+      </div>
+      <div class="field">
+        <label>Contract file <span class="hint">optional · OpenAPI</span></label>
+        <input id="f-contract" placeholder="contracts/openapi/user.yaml">
+      </div>
+    </div>
+
+    <!-- parity tuning -->
+    <div class="parity-only">
+      <div class="section-label mt">Comparison rules</div>
+      <div class="field">
+        <label>Ignore paths <span class="hint">comma-sep · noise, won't block</span></label>
+        <input id="f-ignore" placeholder="service, data.createdAt">
+      </div>
+      <div class="field">
+        <label>Intended changes <span class="hint">comma-sep · declared, won't block</span></label>
+        <input id="f-intended" placeholder="data.version">
+      </div>
+      <div class="field">
+        <label>Latency budget ms <span class="hint">optional · slowdown → CONDITIONAL</span></label>
+        <input id="f-latency" placeholder="500">
+      </div>
+    </div>
+  </div>
+
+  <!-- READOUT ──────────────────────────────────────────────────────────── -->
+  <div class="readout">
+    <div class="heat-seam"></div>
+    <div class="readout-head">
+      <span class="rl" id="out-label">Row · migration parity</span>
+      <span class="verdict-pill" id="verdict">awaiting input</span>
+    </div>
+    <pre class="out" id="output"></pre>
+    <div class="readout-foot">
+      <label class="neg-toggle" title="Generates the full negative matrix: empty/missing/invalid payload, malformed JSON, unsupported methods, Accept and Content-Type negatives, wrong endpoint"><input type="checkbox" id="f-negmatrix" checked> negative matrix</label>
+      <input id="f-suitename" placeholder="suite name · e.g. orders" style="max-width:170px">
+      <button class="btn primary" id="dl-pack">Generate test assets (.zip)</button>
+      <button class="btn" id="add-row">Add row to suite <span id="suite-count">(0)</span></button>
+      <button class="btn" id="copy-json">Copy row JSON</button>
+      <button class="btn" id="copy-cols">Copy columns</button>
+      <span class="foot-note" id="foot">drops into DataLoader.loadParity()</span>
+    </div>
+  </div>
+</div>
+
+<div class="explainer">
+  <div class="col">
+    <h3><span class="dot" style="background:var(--ok)"></span>What passes</h3>
+    <p>Legacy and MuleSoft return the same status and the same values. Differences you declared as noise or intended don't count. Verdict: <b style="color:var(--ok)">READY</b>.</p>
+  </div>
+  <div class="col">
+    <h3><span class="dot" style="background:var(--block)"></span>What blocks</h3>
+    <p>An undeclared value, shape, or type difference between the two systems — the silent migration defect. Even when both return 200. Verdict: <b style="color:var(--block)">NOT_READY</b>.</p>
+  </div>
+  <div class="col">
+    <h3><span class="dot" style="background:var(--cond)"></span>What flags</h3>
+    <p>The new system is materially slower but still correct. A signal, not a failure. Verdict: <b style="color:var(--cond)">CONDITIONAL</b> — never a hard block on timing alone.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const body = document.body;
+  const has = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+
+  // ── mode switch ─────────────────────────────────────────────────────────
+  document.querySelectorAll('.mode').forEach((el) => {
+    const pick = () => {
+      document.querySelectorAll('.mode').forEach((m) => m.setAttribute('aria-selected', 'false'));
+      el.setAttribute('aria-selected', 'true');
+      body.dataset.mode = el.dataset.mode;
+      $('out-label').textContent = el.dataset.mode === 'parity' ? 'Row · migration parity' : 'Row · functional check';
+      $('foot').textContent = el.dataset.mode === 'parity' ? 'drops into DataLoader.loadParity()' : 'drops into DataLoader.loadExcel()';
+      render();
+    };
+    el.addEventListener('click', pick);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  });
+
+  // show body field only for methods that carry one
+  const bodyMethods = new Set(['POST', 'PUT', 'PATCH']);
+  $('f-method').addEventListener('change', () => {
+    $('body-field').style.display = bodyMethods.has($('f-method').value) ? 'block' : 'none';
+    render();
+  });
+
+  // ── build the row object from the form ──────────────────────────────────
+  function buildRow() {
+    const mode = body.dataset.mode;
+    const method = $('f-method').value;
+    const row = {
+      name: $('f-name').value || '(unnamed)',
+      endpoint: $('f-endpoint').value || '',
+      method,
+    };
+    if (has($('f-auth').value)) row.authType = $('f-auth').value;
+    if (has($('f-headers').value)) {
+      try { row.headers = JSON.parse($('f-headers').value); }
+      catch { row.headers = '⚠ invalid JSON'; }
+    } else if (bodyMethods.has(method)) {
+      row.headers = { 'Content-Type': 'application/json' };
+    }
+    if (bodyMethods.has(method) && has($('f-body').value)) {
+      try { row.__requestJson = JSON.parse($('f-body').value); }
+      catch { row.__requestJson = '⚠'; }
+    }
+
+    if (mode === 'parity') {
+      row.legacyService = $('f-legacy').value || '';
+      row.candidateService = $('f-candidate').value || '';
+      if (has($('f-ignore').value)) row.ignorePaths = $('f-ignore').value;
+      if (has($('f-intended').value)) row.intendedPaths = $('f-intended').value;
+      if (has($('f-latency').value)) row.latencyBudgetMs = Number($('f-latency').value);
+      if (row.__requestJson !== undefined) row.requestBody = row.__requestJson === '⚠' ? '⚠ invalid JSON' : row.__requestJson;
+    } else {
+      if (has($('f-service').value)) row.service = $('f-service').value;
+      row.expectedStatus = has($('f-status').value) ? Number($('f-status').value) : 200;
+      if (has($('f-maxms').value)) row.maxResponseMs = Number($('f-maxms').value);
+      if (has($('f-expected').value)) {
+        try { row.__expectedJson = JSON.parse($('f-expected').value); }
+        catch { row.__expectedJson = null; }
+        const slug = (row.name||'row').replace(/[^a-z0-9]+/gi,'-').toLowerCase().slice(0,50);
+        row.expectedFile = has($('f-expfile').value) ? $('f-expfile').value : 'test-data/response/json/'+(($('f-suitename')&&$('f-suitename').value)?$('f-suitename').value.replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'/':'')+slug+'.json';
+      } else if (has($('f-expfile').value)) row.expectedFile = $('f-expfile').value;
+      if (has($('f-contract').value)) row.contractFile = $('f-contract').value;
+      if (row.__requestJson !== undefined) {
+        if (row.__requestJson === '⚠') { row.requestBodyFile = '⚠ invalid JSON'; }
+        else if (has($('f-bodyfile').value)) { row.requestBodyFile = $('f-bodyfile').value; }
+        else {
+          const rslug = (row.name||'row').replace(/[^a-z0-9]+/gi,'-').toLowerCase().slice(0,50);
+          const sdir = ($('f-suitename')&&$('f-suitename').value) ? $('f-suitename').value.replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'/' : '';
+          row.requestBodyFile = 'test-data/request/json/'+sdir+rslug+'.json';
+        }
+      } else if (has($('f-bodyfile').value)) {
+        row.requestBodyFile = $('f-bodyfile').value; // reuse an existing payload, nothing written
+      }
+    }
+    return row;
+  }
+
+  // predicted verdict. The page can't send the request, so for a hand-entered
+  // parity row it honestly says the verdict is decided at run time. But the two
+  // demo presets have KNOWN outcomes (that's why they're presets), so when the
+  // row matches one, we show the verdict the engine will produce — the demo
+  // moment. Detection is by the row's own declared intent, not a guess.
+  function predictVerdict(row) {
+    if (body.dataset.mode !== 'parity') return { cls: '', text: 'runs functional' };
+    if (!has(row.legacyService) || !has(row.candidateService)) return { cls: '', text: 'needs 2 services' };
+    if (/SILENT MIGRATION DEFECT/i.test(row.name)) return { cls: 'block', text: 'NOT_READY' };
+    if (/parity holds|migration agrees/i.test(row.name)) return { cls: 'ready', text: 'READY' };
+    return { cls: '', text: 'verdict at run time' };
+  }
+
+  // ── syntax-highlight JSON for the readout ───────────────────────────────
+  function highlight(obj) {
+    const json = JSON.stringify(obj, null, 2);
+    return json
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/("(\\.|[^"\\])*")(\s*:)/g, '<span class="tok-key">$1</span><span class="tok-punc">$3</span>')
+      .replace(/:\s*("(\\.|[^"\\])*")/g, ': <span class="tok-str">$1</span>')
+      .replace(/:\s*(-?\d+\.?\d*)/g, ': <span class="tok-num">$1</span>')
+      .replace(/([{}\[\],])/g, '<span class="tok-punc">$1</span>');
+  }
+
+  function render() {
+    const row = buildRow();
+    $('output').innerHTML = highlight(row);
+    const v = predictVerdict(row);
+    const pill = $('verdict');
+    pill.className = 'verdict-pill ' + v.cls;
+    pill.textContent = v.text;
+  }
+
+  // ── presets (the demo shortcut) ─────────────────────────────────────────
+  const presets = {
+    bankers: () => {
+      body.dataset.mode = 'parity';
+      syncModeUI('parity');
+      set({ name: "Divide 7 by 2 — SILENT MIGRATION DEFECT (legacy 4, new 3)",
+        method: 'GET', endpoint: '/calculate/divide?a=7&b=2',
+        legacy: 'legacy-calc', candidate: 'mulesoft-calc', ignore: 'service' });
+    },
+    clean: () => {
+      body.dataset.mode = 'parity';
+      syncModeUI('parity');
+      set({ name: "Divide 5 by 2 — parity holds (both give 2)",
+        method: 'GET', endpoint: '/calculate/divide?a=5&b=2',
+        legacy: 'legacy-calc', candidate: 'mulesoft-calc', ignore: 'service' });
+    },
+    reset: () => {
+      ['f-name','f-endpoint','f-legacy','f-candidate','f-service','f-body',
+       'f-maxms','f-expfile','f-contract','f-ignore','f-intended','f-latency'].forEach((id)=>$(id).value='');
+      $('f-status').value = '200'; $('f-method').value = 'GET'; $('f-auth').value = '';
+      $('body-field').style.display = 'none';
+      render();
+    },
+  };
+  function set(o) {
+    $('f-name').value = o.name || '';
+    $('f-method').value = o.method || 'GET';
+    $('f-endpoint').value = o.endpoint || '';
+    $('f-legacy').value = o.legacy || '';
+    $('f-candidate').value = o.candidate || '';
+    $('f-ignore').value = o.ignore || '';
+    $('body-field').style.display = bodyMethods.has(o.method) ? 'block' : 'none';
+    render();
+  }
+  function syncModeUI(mode) {
+    document.querySelectorAll('.mode').forEach((m) =>
+      m.setAttribute('aria-selected', m.dataset.mode === mode ? 'true' : 'false'));
+    $('out-label').textContent = mode === 'parity' ? 'Row · migration parity' : 'Row · functional check';
+    $('foot').textContent = mode === 'parity' ? 'drops into DataLoader.loadParity()' : 'drops into DataLoader.loadExcel()';
+  }
+  document.querySelectorAll('.preset').forEach((p) =>
+    p.addEventListener('click', () => presets[p.dataset.preset]()));
+
+  // ── live update on any input ────────────────────────────────────────────
+  document.querySelectorAll('input, select, textarea').forEach((el) =>
+    el.addEventListener('input', render));
+
+  // ── output actions ──────────────────────────────────────────────────────
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 1900);
+  }
+
+
+  // ═══════════════════════════════════════════════════════════════════
+  // NEGATIVE MATRIX — rules lifted from Thabiso's life.xlsx (21 rows).
+  // The tester declares the happy path; every negative below is generated
+  // with its own expected status baked in. One base payload file per API;
+  // negative rows carry a mutation instruction, NOT duplicated columns.
+  // ═══════════════════════════════════════════════════════════════════
+  const NEG_RULES = {
+    payload: [   // only when the method carries a body
+      { key: 'emptyPayload',  label: 'Empty payload',  status: 400 },
+      { key: 'invalidJson',   label: 'Invalid JSON',   status: 400 },
+    ],
+    perField: [  // one pair per field found in the base payload
+      { key: 'missingField',  label: (f) => 'Missing ' + f, status: 400 },
+      { key: 'invalidField',  label: (f) => 'Invalid ' + f, status: 400 },
+    ],
+    accept: [    // Accept-header negatives
+      { value: 'application/xml',  label: 'Invalid Header XML',  status: 406 },
+      { value: 'text/html',        label: 'Invalid Header HTML', status: 406 },
+      { value: 'text/plain',       label: 'Invalid Header TEXT', status: 406 },
+      { value: 'image/png',        label: 'Invalid Header PNG',  status: 406 },
+      { value: 'application/pdf',  label: 'Invalid Header PDF',  status: 406 },
+    ],
+    contentType: { label: 'Invalid Content Type', status: 415 },
+    endpoint:    { label: 'Invalid Endpoint',     status: 404 },
+    methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD'],
+    unsupportedStatus: 405,
+  };
+
+  function buildNegativeRows(base) {
+    const rows = [];
+    const svc = base.name;                       // service name drives every row name
+    const carriesBody = bodyMethods.has(base.method);
+    const payload = base.__requestJson && base.__requestJson !== '⚠' ? base.__requestJson : null;
+    const mk = (label, over) => ({ ...base, name: svc + ' - ' + label, __expectedJson: undefined, expectedFile: '', ...over });
+
+    if (carriesBody) {
+      for (const r of NEG_RULES.payload)
+        rows.push(mk(r.label, { expectedStatus: r.status, payloadMutation: r.key }));
+
+      if (payload && typeof payload === 'object') {
+        for (const f of Object.keys(payload))
+          for (const r of NEG_RULES.perField)
+            rows.push(mk(r.label(f), { expectedStatus: r.status, payloadMutation: r.key + ':' + f }));
+      }
+
+      for (const a of NEG_RULES.accept)
+        rows.push(mk(a.label, { expectedStatus: a.status, headers: { ...(base.headers||{}), Accept: a.value } }));
+
+      rows.push(mk(NEG_RULES.contentType.label, {
+        expectedStatus: NEG_RULES.contentType.status,
+        headers: { ...(base.headers||{}), 'Content-Type': 'text/plain' } }));
+    }
+
+    rows.push(mk(NEG_RULES.endpoint.label, {
+      expectedStatus: NEG_RULES.endpoint.status,
+      endpoint: (base.endpoint || '').replace(/\/?$/, '') + 'ssss' }));
+
+    for (const m of NEG_RULES.methods) {
+      if (m === base.method) continue;
+      rows.push(mk('Unsupported ' + m, { expectedStatus: NEG_RULES.unsupportedStatus, method: m }));
+    }
+    return rows;
+  }
+
+  // ── suite accumulator + asset pack (MoM Actions 1–3, straight from the Row Builder) ──
+  const SPEC_TPL = "import { test, expect } from '@playwright/test';\nimport fs from 'fs';\n\nimport { APIClient } from '../../src/client/apiClient';\nimport { DataLoader } from '../../src/utils/dataLoader';\nimport { RequestBuilder } from '../../src/utils/requestBuilder';\nimport { SmartComparator } from '../../src/utils/smartComparator';\nimport { AuthStrategyResolver } from '../../src/auth/AuthStrategyResolver';\nimport { ReportHelper } from '../../src/utils/reportHelper';\nimport { ContractValidator } from '../../src/validators/contractValidator';\nimport { ContextStore } from '../../src/utils/contextStore';\nimport { Config } from '../../config/config';\n\n// Generated by the TestHub Workbook Generator \u2014 regenerate from the contract\n// rather than hand-editing. Reviewed against tests/api/crudExcel.spec.ts\n// (owner: Vijay) on 11 Jul 2026 \u2014 structure matches exactly.\nconst testData = DataLoader.loadExcel('__EXCEL__', '__SHEET__');\n\n// Serial mode ensures test-chaining (extractField \u2192 injectAs) runs in order\ntest.describe.configure({ mode: 'serial' });\n\ntest.describe('__DESCRIBE__', () => {\n\n    for (const row of testData) {\n\n        test(`[${row.method}] ${row.name}`, async ({}, testInfo) => {\n\n            const client  = new APIClient();\n            await client.init();\n\n            const baseUrl = Config.getServiceUrl(row.service);\n            const auth    = AuthStrategyResolver.resolve(row.authType);\n\n            // \u2500\u2500 STEP 1: Build Request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            const request = await test.step('Build Request', async () => {\n                return await RequestBuilder.build(row, baseUrl, auth);\n            });\n\n            ReportHelper.attachRequest(testInfo, request);\n\n            // \u2500\u2500 STEP 2: Send Request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            const response = await test.step('Send Request', async () => {\n                return await client.send(request);\n            });\n\n            const status = response.status();\n            const body   = status !== 204 ? await response.json() : null;\n\n            ReportHelper.attachResponse(testInfo, status, body);\n\n            // \u2500\u2500 STEP 3: Validate Status \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            await test.step('Validate Status', async () => {\n                expect(\n                    status,\n                    `Expected ${row.expected.status}, got ${status} for ${row.method} ${row.endpoint}`\n                ).toBe(row.expected.status);\n            });\n\n            // \u2500\u2500 STEP 4: Validate Response Time \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            if (row.expected.maxResponseMs !== undefined) {\n                await test.step(`Validate Response Time \u2264 ${row.expected.maxResponseMs}ms`, async () => {\n                    expect(\n                        response.elapsedMs,\n                        `Response time ${response.elapsedMs}ms exceeded limit of ${row.expected.maxResponseMs}ms`\n                    ).toBeLessThanOrEqual(row.expected.maxResponseMs!);\n                });\n            }\n\n            // \u2500\u2500 STEP 5: Validate Response Body \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            if (body && row.expected.file) {\n                await test.step('Validate Response Body', async () => {\n                    const expectedJson = JSON.parse(fs.readFileSync(row.expected.file!, 'utf-8'));\n                    SmartComparator.compare(body, expectedJson);\n                });\n            }\n\n            // \u2500\u2500 STEP 6: Contract Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            if (body && row.contractFile) {\n                await test.step('Validate Response Schema (OpenAPI)', async () => {\n                    try {\n                        await ContractValidator.validate(\n                            row.contractFile!,\n                            row.endpoint,\n                            row.method,\n                            status,\n                            body\n                        );\n                    } catch (err: any) {\n                        if (err.message?.startsWith('No schema found')) {\n                            testInfo.annotations.push({\n                                type: 'Schema',\n                                description: `No contract defined for ${row.method} ${row.endpoint} \u2014 skipped`\n                            });\n                            return;\n                        }\n                        throw err;\n                    }\n                });\n            }\n\n            // \u2500\u2500 STEP 7: Extract & Store Context Value \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            if (body && row.extractField && row.injectAs) {\n                await test.step(`Extract \"${row.extractField}\" \u2192 ctx:${row.injectAs}`, async () => {\n                    const value = ContextStore.extract(body, row.extractField!);\n                    if (value === undefined || value === null) {\n                        throw new Error(\n                            `extractField \"${row.extractField}\" not found in response body`\n                        );\n                    }\n                    ContextStore.set(row.injectAs!, value);\n                });\n            }\n\n            // \u2500\u2500 STEP 8: Cleanup \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n            if (row.cleanupEndpoint) {\n                await test.step(`Cleanup: ${row.cleanupMethod} ${row.cleanupEndpoint}`, async () => {\n                    const cleanupRow = {\n                        endpoint:    row.cleanupEndpoint,\n                        method:      row.cleanupMethod ?? 'DELETE',\n                        headers:     row.headers,\n                        requestBody: undefined\n                    };\n                    const cleanupRequest = await RequestBuilder.build(cleanupRow, baseUrl, auth);\n                    await client.send(cleanupRequest);\n                });\n            }\n        });\n    }\n});\n";
+  const suite = { functional: [], parity: [] };
+  const COLS_F = ['name','endpoint','method','expectedStatus','service','authType','headers','requestBodyFile','payloadMutation','expectedFile','maxResponseMs','extractField','injectAs','cleanupEndpoint','cleanupMethod','contractFile'];
+  const COLS_P = ['name','endpoint','method','authType','headers','requestBody','legacyService','candidateService','ignorePaths','intendedPaths','latencyBudgetMs'];
+  const cellify = (v) => v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : v);
+
+  function refreshSuiteCount(){
+    $('suite-count').textContent = '('+(suite.functional.length+suite.parity.length)+')';
+  }
+  $('add-row').addEventListener('click', () => {
+    const row = buildRow();
+    (body.dataset.mode === 'parity' ? suite.parity : suite.functional).push(row);
+    refreshSuiteCount();
+    toast('Row added — build the next one, then Generate test assets');
+  });
+
+  $('dl-pack').addEventListener('click', async () => {
+    const cur = buildRow();
+    let fRows = suite.functional.length || suite.parity.length ? suite.functional.slice() : (body.dataset.mode==='functional' ? [cur] : []);
+    if ($('f-negmatrix') && $('f-negmatrix').checked) {
+      const expanded = [];
+      for (const r of fRows) {
+        expanded.push({ ...r, name: r.name + ' - Happy path' });   // service name + scenario, one naming rule
+        expanded.push(...buildNegativeRows(r));
+      }
+      fRows = expanded;
+    }
+    const pRows = suite.functional.length || suite.parity.length ? suite.parity.slice()     : (body.dataset.mode==='parity'     ? [cur] : []);
+    if (!fRows.length && !pRows.length) { toast('Build a row first'); return; }
+
+    const zip = new JSZip();
+    const wb  = XLSX.utils.book_new();
+    const apiName = ($('f-suitename').value || 'api-studio').replace(/[^a-z0-9]+/gi,'-').toLowerCase();
+    const excelPath = 'test-data/excel/' + apiName + '-tests.xlsx';
+
+    if (fRows.length) {
+      const aoa = [COLS_F, ...fRows.map(r => COLS_F.map(c => cellify(r[c])))];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Suite');
+    }
+    if (pRows.length) {
+      const aoa = [COLS_P, ...pRows.map(r => COLS_P.map(c => cellify(r[c])))];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Parity');
+      zip.file('test-data/parity/' + apiName + '-parity.json', JSON.stringify(pRows.map(r => {
+        const o = {}; COLS_P.forEach(c => { if (r[c] !== undefined) o[c] = r[c]; }); return o;
+      }), null, 2));
+    }
+    zip.file(excelPath, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+
+    // Action 2 — expected response JSONs, named per API, into test-data/json/
+    for (const r of [...fRows]) {
+      if (r.__expectedJson && r.expectedFile) zip.file(r.expectedFile, JSON.stringify(r.__expectedJson, null, 2));
+    }
+    // Engine contract (Vijay's 14 Jul push): payloads live as files under
+    // test-data/request/json/, wired per row via the requestBodyFile column.
+    const written = new Set();
+    for (const r of fRows) {
+      if (r.__requestJson && r.__requestJson !== '⚠' && r.requestBodyFile && !String(r.requestBodyFile).startsWith('⚠') && !written.has(r.requestBodyFile)) {
+        zip.file(r.requestBodyFile, JSON.stringify(r.__requestJson, null, 2));
+        written.add(r.requestBodyFile);   // negatives reuse the base payload + a mutation instruction
+      }
+    }
+    // Action 3 — spec.ts from the template, path + describe injected, into tests/api/
+    if (fRows.length) {
+      const specClass = apiName.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('');
+      zip.file('tests/api/' + apiName + '.spec.ts',
+        SPEC_TPL.replaceAll('__EXCEL__', excelPath)
+                .replaceAll('__SHEET__', 'Suite')
+                .replaceAll('__DESCRIBE__', specClass + ' API Tests - Excel Driven'));
+    }
+    zip.file('README-UNPACK.txt',
+      'Generated by TestHub API Studio (Row Builder).\n' +
+      'Unzip at the accelerator repo root — folders map 1:1:\n' +
+      '  test-data/excel/  test-data/request/json/  test-data/response/json/  test-data/parity/  tests/api/\n' +
+      'Run: npx playwright test tests/api/<Name>.spec.ts\n\n' +
+      'MVP1 note (13 Jul session decisions):\n' +
+      '- Request payload is emitted BOTH ways: in the Excel requestBody column\n' +
+      '  (works with the engine as-is today) and as test-data/payloads/\n' +
+      '  <api>-payload.json with placeholders (per the MVP1 decision to move\n' +
+      '  payloads out of Excel). Final wiring follows Vijay\'s engine update.\n' +
+      '- Spec generation uses the current byte-matched template; the agreed\n' +
+      '  single-test dynamic spec.ts swaps in when Vijay\'s template lands.\n');
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = apiName + '-test-assets.zip';
+    a.click();
+    toast('Assets generated — Excel + expected JSON + spec.ts, ready to unzip at repo root');
+  });
+
+
+  $('copy-json').addEventListener('click', () => {
+    navigator.clipboard.writeText(JSON.stringify(buildRow(), (k,v)=>k.startsWith('__')?undefined:v, 2))
+      .then(() => toast('Row JSON copied — paste into your parity test-data file'));
+  });
+  $('copy-cols').addEventListener('click', () => {
+    const row = buildRow();
+    const keys = Object.keys(row);
+    const header = keys.join('\t');
+    const vals = keys.map((k) => typeof row[k] === 'object' ? JSON.stringify(row[k]) : row[k]).join('\t');
+    navigator.clipboard.writeText(header + '\n' + vals)
+      .then(() => toast('Copied — paste as a row into your Excel sheet'));
+  });
+  $('download').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify([buildRow()], null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (buildRow().name || 'row').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 50) + '.json';
+    a.click();
+    toast('Downloaded — add to test-data/parity/');
+  });
+
+  // first paint: load the headline demo so the page opens on the story
+  presets.bankers();
+})();
+</script>
+</body>
+</html>
