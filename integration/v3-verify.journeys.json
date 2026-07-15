@@ -1,0 +1,40 @@
+{
+  "product": "lifeproducts",
+  "_purpose": "Verification journey for Vijay's 14 Jul engine push (requestBodyFile contract). Self-contained: one journey, one sheet, one spec \u2014 create extracts the id, get/update/delete consume it via {{ctx:clientId}}, explicit DELETE as the final step so nothing is cleaned up before it is read. Evidence: run inside the v3 repo against the strict mock.",
+  "journeys": [
+    {
+      "name": "V3-Contract-Verify",
+      "authType": "apikey",
+      "steps": [
+        {
+          "operation": "createClient",
+          "name": "Create client",
+          "extractField": "id",
+          "injectAs": "clientId"
+        },
+        {
+          "operation": "createPolicy",
+          "name": "Issue policy",
+          "extractField": "id",
+          "injectAs": "policyId"
+        },
+        {
+          "operation": "getPolicy",
+          "name": "Read policy",
+          "expectedStatus": 200
+        },
+        {
+          "operation": "updatePolicy",
+          "name": "Amend policy",
+          "expectedStatus": 200
+        },
+        {
+          "operation": "deleteClient",
+          "name": "Delete client",
+          "expectedStatus": 204,
+          "expectedFile": false
+        }
+      ]
+    }
+  ]
+}
