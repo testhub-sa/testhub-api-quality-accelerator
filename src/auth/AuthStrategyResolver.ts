@@ -21,9 +21,19 @@ export class AuthStrategyResolver {
 
         switch (authType?.trim().toLowerCase()) {
 
+            // case 'apikey':
+            //     return new ApiKeyAuth({
+            //         apiKey:     process.env.API_KEY!,
+            //         headerName: process.env.API_KEY_HEADER || 'x-api-key'
+            //     });
             case 'apikey':
+                console.log("================================");
+                console.log("API_KEY =", process.env.API_KEY);
+                console.log("HEADER =", process.env.API_KEY_HEADER);
+                console.log("================================");
+
                 return new ApiKeyAuth({
-                    apiKey:     process.env.API_KEY!,
+                    apiKey: process.env.API_KEY!,
                     headerName: process.env.API_KEY_HEADER || 'x-api-key'
                 });
 

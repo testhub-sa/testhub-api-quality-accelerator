@@ -8,7 +8,8 @@ export class Config {
             return { baseUrl: process.env.BASE_URL, services: {} as Record<string, string> };
         }
 
-        const env = process.env.ENV || 'dev';
+        //const env = process.env.ENV || 'dev';
+        const env = process.env.ENVIRONMENT ?? process.env.ENV ?? 'dev';
         const file: any = yaml.load(fs.readFileSync('config/env.yaml', 'utf-8'));
         const config = file[env];
 
@@ -36,7 +37,8 @@ export class Config {
         const url = env.services?.[service.toLowerCase()];
         if (!url) {
             throw new Error(
-                `No URL configured for service "${service}" in environment "${process.env.ENV || 'dev'}". ` +
+                //`No URL configured for service "${service}" in environment "${process.env.ENV || 'dev'}". ` +
+                `No URL configured for service "${service}" in environment "${process.env.ENVIRONMENT ?? process.env.ENV ?? 'dev'}". ` +
                 `Add it under services in config/env.yaml or set SERVICE_URL_${service.toUpperCase()} env var.`
             );
         }

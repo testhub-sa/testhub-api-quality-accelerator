@@ -53,9 +53,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const environment = process.env.ENVIRONMENT || "local";
+dotenv.config();
 
 const testFileArg =
-  process.argv.find((arg) => arg.includes("tests/api")) || "";
+  //process.argv.find((arg) => arg.includes("tests/api")) || "";
+  process.argv.find((arg) => arg.includes("src/tests")) || "";
 
 function getDateTime() {
   const now = new Date();
@@ -69,7 +71,8 @@ function getDateTime() {
 function extractAPIFromTest(filePath: string): string {
   try {
     const content = fs.readFileSync(filePath, "utf-8");
-    const testMatch = content.match(/api\s*\(\s*['"`](.*?)['"`]/);
+    //const testMatch = content.match(/api\s*\(\s*['"`](.*?)['"`]/);
+    const testMatch = content.match(/test\s*\(\s*['"`](.*?)['"`]/);
 
     if (!testMatch) return "-";
 
@@ -119,7 +122,8 @@ function resolveExecution() {
 
   const files = fs
     .readdirSync(testFileArg)
-    .filter((f) => f.endsWith(".spec.ts"));
+    //.filter((f) => f.endsWith(".spec.ts"))
+    .filter((f) => f.endsWith(".test.ts"));
 
   return {
     epicJourney: parts[parts.length - 1],
@@ -180,7 +184,8 @@ const reportConfig: OrtoniReportConfig = {
 };
 
 export default defineConfig({
-  testDir: "./tests/api",
+  //testDir: "./tests/api",
+  testDir: "./src/tests",
 //    timeout: 5000000,
 //    //retries: 1,
 //    fullyParallel: true,
@@ -205,168 +210,3 @@ export default defineConfig({
 //   ],
 });
 
-
-
-
-
-
-
-
-
-
-// import { defineConfig } from '@playwright/test';
-// import { OrtoniReportConfig } from 'ortoni-report';
-// import dotenv from 'dotenv';
-// import * as fs from 'fs';
-// import * as path from 'path';
-
-// dotenv.config();
-
-// const environment = process.env.ENV || 'dev';
-
-// const testFileArg =
-//   process.argv.find(arg => arg.includes('tests')) || '';
-
-// function getDateTime() {
-//   return new Date()
-//     .toISOString()
-//     .replace(/[:.]/g, '-')
-//     .replace('T', '_')
-//     .split('.')[0];
-// }
-
-// function extractAPIFromTest(filePath: string): string {
-//   try {
-//     const content = fs.readFileSync(filePath, 'utf8');
-
-//     const match = content.match(/test\s*\(\s*['"`](.*?)['"`]/);
-
-//     if (!match) return '-';
-
-//     const title = match[1];
-
-//     const tags = title.match(/@[\w-]+/g);
-
-//     if (tags && tags.length >= 2) {
-//       return tags[1].replace('@', '');
-//     }
-
-//     return '-';
-//   } catch {
-//     return '-';
-//   }
-// }
-
-// function resolveExecution() {
-//   if (!testFileArg) {
-//     return {
-//       epicJourney: 'unknown',
-//       serviceName: 'unknown',
-//       api: '-',
-//       isFolderRun: false
-//     };
-//   }
-
-//   const normalized = testFileArg.replace(/\\/g, '/');
-//   const parts = normalized.split('/');
-
-//   const epicJourney = parts[parts.length - 2];
-//   const isFile = normalized.endsWith('.ts');
-
-//   if (isFile) {
-//     const serviceName = parts[parts.length - 1]
-//       .replace('.spec.ts', '')
-//       .replace('.test.ts', '');
-
-//     return {
-//       epicJourney,
-//       serviceName,
-//       api: extractAPIFromTest(testFileArg),
-//       isFolderRun: false
-//     };
-//   }
-
-//   const files = fs
-//     .readdirSync(testFileArg)
-//     .filter(f => f.endsWith('.spec.ts') || f.endsWith('.test.ts'));
-
-//   return {
-//     epicJourney: parts[parts.length - 1],
-//     serviceName: `All Services (${files.length})`,
-//     api: '-',
-//     isFolderRun: true
-//   };
-// }
-
-// const { epicJourney, serviceName, api, isFolderRun } = resolveExecution();
-
-// const timestamp = getDateTime();
-
-// let folderPath = '';
-// let filename = '';
-
-// if (isFolderRun) {
-//   folderPath = path.join(
-//     'reports',
-//     'ortoni-report',
-//     epicJourney,
-//     `${epicJourney}_${environment}`
-//   );
-
-//   filename = `allServices_${environment}_${timestamp}.html`;
-// } else {
-//   folderPath = path.join(
-//     'reports',
-//     'ortoni-report',
-//     epicJourney,
-//     serviceName,
-//     environment
-//   );
-
-//   filename = `${serviceName}_${environment}_${timestamp}.html`;
-// }
-
-// process.env.ORTONI_REPORT_FOLDER = folderPath;
-
-// const reportConfig: OrtoniReportConfig = {
-//   folderPath,
-//   filename,
-//   open: process.env.CI ? 'never' : 'always',
-
-//   title: 'API Test Report',
-//   projectName: 'API Test Framework',
-//   authorName: 'Dhanapal Vijayaraghavan',
-//   testType: 'API Regression',
-
-//   base64Image: false,
-//   stdIO: false,
-
-//   meta: {
-//     Environment: environment.toUpperCase(),
-//     EpicJourney: epicJourney,
-//     Service: serviceName,
-//     API: api,
-//     Framework: 'Playwright + Axios',
-//     Language: 'TypeScript'
-//   }
-// };
-
-// export default defineConfig({
-//   testDir: './tests',
-
-//   timeout: 5000000,
-//   fullyParallel: true,
-//   //workers: 5,
-//   maxFailures: 0,
-
-//   reporter: [
-//     ['list'],
-//     ['ortoni-report', reportConfig],
-//     ['./src/reporters/summaryReporter.ts']
-//   ],
-
-//   use: {
-//     baseURL: process.env.BASE_URL,
-//     screenshot: 'only-on-failure'
-//   }
-// });
