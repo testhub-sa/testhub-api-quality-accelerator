@@ -14,6 +14,8 @@ A reusable, data-driven API automation framework built with **TypeScript**, **Pl
   - [Option A: Scaffold Command (Fastest)](#option-a-scaffold-command-fastest)
   - [Option B: Excel-Only (Zero Code)](#option-b-excel-only-zero-code)
   - [Option C: Manual Spec File (Full Control)](#option-c-manual-spec-file-full-control)
+  - [Option D: TestHub API Studio (Browser, No Code)](#option-d-testhub-api-studio-browser-no-code)
+- [CLI Workbook Generator (scripts/generate-workbook.mjs)](#cli-workbook-generator-scriptsgenerate-workbookmjs)
 - [Excel Column Reference](#excel-column-reference)
 - [Environment & Multi-Service Configuration](#environment--multi-service-configuration)
 - [Authentication](#authentication)
@@ -60,10 +62,20 @@ api-test-framework/
 ├── contracts/openapi/
 │   └── user.yaml                        # OpenAPI spec for user endpoints
 │   └── <api-name>.yaml                  # One spec per API domain
+├── frontend/                             # Static, browser-only — no install, no server
+│   ├── index.html                       # API Studio landing page — links to both instruments
+│   ├── workbook-generator.html          # Contract → full Excel-driven suite (bulk)
+│   └── request-generator.html           # Row Builder — one precise row + negative matrix
+├── integration/                          # Verified drop-in example of Studio output
+│   ├── generatedExcel.spec.ts           # Copy to tests/api/ — journey-sheet runner
+│   ├── matrix-rules.test.mjs            # Guards the negative-matrix rules (20/20 categories)
+│   └── README.md                        # Config + run instructions for the example
 ├── mocks/
 │   └── mock-server.ts                   # In-process HTTP mock server
 ├── scripts/
-│   └── scaffold.ts                      # CLI generator: npm run new-api <name>
+│   ├── scaffold.ts                      # CLI generator: npm run new-api <name>
+│   ├── generate-workbook.mjs            # CLI equivalent of the Workbook Generator (CI/bulk use)
+│   └── spec-template.ts.txt             # Shared spec.ts template (CLI + browser tool)
 ├── src/
 │   ├── auth/
 │   │   ├── AuthStrategy.ts              # Interface all auth strategies implement
@@ -92,7 +104,10 @@ api-test-framework/
 │       └── contractValidator.ts         # OpenAPI contract validation
 ├── test-data/
 │   ├── excel/                           # Excel test data files (one per API domain)
-│   ├── json/                            # Expected response files for SmartComparator
+│   ├── json/                            # Expected response files — scaffold.ts / Option B convention
+│   ├── request/json/                    # Request payload files (requestBodyFile column)
+│   ├── response/json/                   # Expected response files — API Studio / generate-workbook.mjs convention
+│   ├── parity/                          # Migration-parity JSON fixtures (Row Builder output — see caveat below)
 │   └── yaml/                            # YAML test scenarios
 ├── tests/api/
 │   ├── crudExcel.spec.ts                # Excel-driven CRUD tests (GET/POST/PUT/DELETE)
@@ -422,6 +437,82 @@ Either run `npm run new-api <api-name>` to generate it, or create `test-data/exc
 ```bash
 npm run test:dev -- --grep "<API Name>"
 ```
+
+---
+
+### Option D: TestHub API Studio (Browser, No Code)
+
+Use this when you have an OpenAPI/RAML contract (or just an endpoint in mind) and want the Excel sheet, payload files, expected-response files, and spec.ts generated for you — no terminal, no install. It's a static site: open `frontend/index.html` directly in a browser (double-click, or a `file://` URL — no dev server needed).
+
+The landing page links to two instruments:
+
+**Workbook Generator** (`frontend/workbook-generator.html`) — bulk, contract-driven:
+1. Paste or upload your OpenAPI/RAML contract (or click **"Try it with an example API"** to explore the tool first)
+2. Tick which operations to include from the parsed list
+3. Choose a goal — **Functional** (service name, max response ms) or **Migration Parity** (legacy vs candidate system, latency budget, intended-change paths) — and fill in the fields
+4. Click **Generate my workbook** — it builds the same rows `scripts/generate-workbook.mjs` would, entirely in-browser (identical engine logic, no server round-trip)
+5. Download **full asset pack (.zip)** (Excel + request/response JSON + spec.ts), **workbook only (.xlsx)**, or the **parity JSON** alone
+
+**Row Builder** (`frontend/request-generator.html`) — one row, precisely:
+1. Fill in method, endpoint, service, auth type, headers, and (for POST/PUT/PATCH) the request body
+2. Set the expected status, max response time, and expected response body
+3. Leave **negative matrix** checked to auto-generate the full negative-scenario set alongside your happy-path row (17 fixed rows + 2 per payload field — see [`HANDOVER.md`](HANDOVER.md) §2 for the category breakdown and provenance)
+4. **Generate test assets (.zip)**, or **Add row to suite** to accumulate several rows before downloading, or **Copy row JSON** / **Copy columns** to paste directly into an existing Excel sheet
+
+**What's in the downloaded pack, and where it lands** (unzip at the repo root — paths inside the zip already match the layout below):
+
+| File | Path |
+|---|---|
+| Excel workbook | `test-data/excel/<api-name>-tests.xlsx` |
+| Request payloads | `test-data/request/json/<api-name>/...` |
+| Expected responses | `test-data/response/json/<api-name>/...` |
+| Migration-parity fixture *(parity rows only)* | `test-data/parity/<api-name>-parity.json` |
+| Playwright spec | `tests/api/<api-name>.spec.ts` |
+| Unpack instructions | `README-UNPACK.txt` (included in every pack) |
+
+**Run it** — same as any other generated spec:
+
+```bash
+npx cross-env ENV=dev npx playwright test tests/api/<api-name>.spec.ts
+```
+
+**Caveats, stated plainly** (see `HANDOVER.md` for the full list):
+- Every payload field gets a "missing" and "invalid" negative row, including genuinely optional fields — remove the ones that don't apply to your API.
+- Contract validation (Step 6 in the generated spec) is **opt-in**: the generator leaves `contractFile` empty by default because resolved endpoints and `{{ctx:*}}` tokens don't match `ContractValidator`'s exact OpenAPI path-key lookup. Pass `--with-contract-validation` to the CLI generator if you want it populated (and are prepared to fix the resulting mismatches).
+- Migration-parity output (`test-data/parity/*.json`) assumes a `DataLoader.loadParity()` execution path. That method **does not exist yet** in this accelerator's `src/utils/dataLoader.ts` — the parity JSON is correct output, but nothing in this repo currently consumes it. Treat it as a forward-compatible fixture, not a runnable test, until that engine support lands.
+- `config/env.yaml`'s default `generic` service (`https://reqres.in`) is a public demo API, not a stand-in for your real service — set `services.<name>` in `env.yaml` or `SERVICE_URL_<NAME>` before pointing generated tests at it.
+
+For a working, already-verified example of Studio output wired into this framework's own execution chain (`DataLoader` → `RequestBuilder` → `SmartComparator` → `ContextStore`), see `integration/README.md` — copy `integration/generatedExcel.spec.ts` to `tests/api/` and follow its config steps.
+
+---
+
+## CLI Workbook Generator (scripts/generate-workbook.mjs)
+
+The Node-based equivalent of the Workbook Generator instrument — use this for CI, bulk regeneration, or when you'd rather script the input than click through a form. Same column schema, same engine logic (the browser tool inlines a copy of these same functions so it can run with no server).
+
+```bash
+# One CRUD journey per resource, derived straight from the spec
+node scripts/generate-workbook.mjs --spec contracts/openapi/orders.yaml --auto \
+  --out test-data/excel/orders-tests.xlsx --specs-dir tests/api
+
+# Custom journeys (multi-step, chained context, cleanup) from a journeys.json file
+node scripts/generate-workbook.mjs --spec contracts/openapi/orders.yaml --journeys journeys/orders.json \
+  --out test-data/excel/orders-tests.xlsx --json-dir test-data/response/json/orders \
+  --request-dir test-data/request/json/orders --specs-dir tests/api
+```
+
+| Flag | Required | Purpose |
+|---|---|---|
+| `--spec` | Yes | OpenAPI 3.x file (YAML or JSON) — source of truth for endpoints, methods, schemas |
+| `--journeys` | No | Journey config JSON (steps, chaining, cleanup). Omit to use `--auto` instead |
+| `--auto` | No | No journey file — derive one CRUD journey per resource found in the spec |
+| `--out` | No | Output `.xlsx` path (default `crud-tests.generated.xlsx`) |
+| `--json-dir` | No | Where expected-response JSON skeletons are written (default `test-data/response/json/generated`) |
+| `--request-dir` | No | Where request payload JSON files are written (default `test-data/request/json/generated`) |
+| `--specs-dir` | No | Also emit one `<Sheet>.spec.ts` per functional sheet, from `scripts/spec-template.ts.txt` |
+| `--with-contract-validation` | No | Populate the `contractFile` column (opt-in — see the caveat under [Option D](#option-d-testhub-api-studio-browser-no-code)) |
+
+A journey with `"type": "parity"` produces a migration-parity sheet plus a sibling `<out>.parity.json` fixture instead of the functional-row columns — same `loadParity`-readiness caveat as the browser tool applies here too.
 
 ---
 
@@ -887,13 +978,31 @@ npm run test:qa      # QA environment
 npm run test:sit     # SIT environment
 ```
 
+### List tests without running them
+
+```bash
+npx cross-env ENV=dev npx playwright test --list
+```
+
 ### One spec file
+
+Run any single spec — the four shipped with the framework, or one you generated via scaffold/Studio/CLI:
 
 ```bash
 npx cross-env ENV=dev npx playwright test tests/api/crudExcel.spec.ts
+npx cross-env ENV=dev npx playwright test tests/api/mockServer.spec.ts
+npx cross-env ENV=dev npx playwright test tests/api/responsevalidateExcel.spec.ts
+npx cross-env ENV=dev npx playwright test tests/api/schemaValidation.spec.ts
+npx cross-env ENV=dev npx playwright test tests/api/<api-name>.spec.ts   # generated spec
 ```
 
-### Filter by test name
+### One test by exact name
+
+```bash
+npx cross-env ENV=dev npx playwright test -g "[GET] Get Order"
+```
+
+### Filter by test name (partial match, across all specs)
 
 ```bash
 npx cross-env ENV=dev npx playwright test --grep "Get Order"
@@ -904,6 +1013,32 @@ npx cross-env ENV=dev npx playwright test --grep "Get Order"
 ```bash
 npx cross-env ENV=dev npx playwright test tests/api/orders.spec.ts --grep "Create"
 ```
+
+### Negative-matrix rules guard
+
+Standalone Node test (not a Playwright spec — no `ENV`/`.env` needed). Verifies the 20 negative-scenario categories the Row Builder's negative matrix generates against; fails on regression:
+
+```bash
+node --test integration/matrix-rules.test.mjs
+```
+
+### Studio-generated integration example
+
+`integration/generatedExcel.spec.ts` is a verified example of Studio output running through this framework's full chain. It reads `test-data/excel/generated-lifeproducts.xlsx`, so both the spec and its workbook need to land in the framework's own folders first:
+
+```bash
+cp integration/generatedExcel.spec.ts tests/api/
+cp integration/evidence-generated-lifeproducts.xlsx test-data/excel/generated-lifeproducts.xlsx
+```
+
+Then point it at a `lifeproducts` service — either add `lifeproducts: http://localhost:4010` under `services:` in `config/env.yaml`, or set it per-run — and start something listening on that port before running:
+
+```bash
+SERVICE_URL_LIFEPRODUCTS=http://localhost:4010 \
+  npx cross-env ENV=dev npx playwright test tests/api/generatedExcel.spec.ts
+```
+
+Note: `integration/README.md` suggests `node mock-server.mjs --port 4010 &` to stand up the target — no such standalone script exists in this repo today. The only mock server here is the in-process `MockServer` class (`mocks/mock-server.ts`), started inline from within a spec's `test.beforeAll` (see `tests/api/mockServer.spec.ts` for the pattern); reuse that pattern or point `SERVICE_URL_LIFEPRODUCTS` at a real service instead.
 
 ---
 
