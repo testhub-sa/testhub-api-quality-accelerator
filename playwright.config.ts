@@ -165,10 +165,10 @@ const reportConfig: OrtoniReportConfig = {
   folderPath,
   filename,
 
-  title: "Ortoni Test Report",
+  title: "TestHub Automation Studio",
   projectName: "Automation Framework",
   testType: "Functional",
-  authorName: "TestHub Test Automation Execution Dashboard",
+  authorName: "TestHub Automation Studio",
 
   base64Image: false,
   stdIO: false,
