@@ -1,0 +1,76 @@
+name: API Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        type: choice
+        options: [dev, qa, sit]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, qa]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run API Tests (${{ matrix.env }})
+        run: npm run test:${{ matrix.env }}
+        env:
+          ENV: ${{ matrix.env }}
+
+          # Base URL — one secret per environment (BASE_URL_dev / BASE_URL_qa)
+          BASE_URL: ${{ matrix.env == 'dev' && secrets.BASE_URL_dev || secrets.BASE_URL_qa }}
+
+          # API Key auth
+          API_KEY: ${{ secrets.API_KEY }}
+          API_KEY_HEADER: ${{ vars.API_KEY_HEADER }}
+
+          # Basic auth
+          BASIC_USERNAME: ${{ secrets.BASIC_USERNAME }}
+          BASIC_PASSWORD: ${{ secrets.BASIC_PASSWORD }}
+
+          # OAuth2 — one secret per environment
+          OAUTH2_TOKEN_URL: ${{ matrix.env == 'dev' && secrets.OAUTH2_TOKEN_URL_dev || secrets.OAUTH2_TOKEN_URL_qa }}
+          CLIENT_ID: ${{ matrix.env == 'dev' && secrets.CLIENT_ID_dev || secrets.CLIENT_ID_qa }}
+          CLIENT_SECRET: ${{ matrix.env == 'dev' && secrets.CLIENT_SECRET_dev || secrets.CLIENT_SECRET_qa }}
+          OAUTH2_SCOPE: ${{ vars.OAUTH2_SCOPE }}
+
+      - name: Upload Ortoni HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ortoni-report-${{ matrix.env }}
+          path: reports/ortoni-report-${{ matrix.env }}/
+          retention-days: 14
+
+      - name: Upload Summary JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: summary-${{ matrix.env }}
+          path: reports/summary-${{ matrix.env }}-*.json
+          retention-days: 14

@@ -1,0 +1,12 @@
+{
+    "data": {
+        "id": "__IGNORE__",
+        "email": "__REGEX__:.*@reqres.in",
+        "first_name": "Janet",
+        "last_name": "Weaver"
+    },
+    "support": {
+        "url": "__REGEX__:https://.*",
+        "text": "__NOT_NULL__"
+    }
+}
