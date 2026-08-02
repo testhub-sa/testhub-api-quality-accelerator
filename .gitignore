@@ -1,0 +1,21 @@
+node_modules/
+test-results/
+reports/
+logs/
+.token-cache.json
+.env
+~$*.xlsx
+
+# TestHub Studio additions
+frontend/.venv/
+frontend/drafts/
+frontend/__pycache__/
+ortoni-report*/
+perf/
+security/
+mobile/
+agentforce/
+ai-agentic/
+force-app/
+*.pyc
+.DS_Store

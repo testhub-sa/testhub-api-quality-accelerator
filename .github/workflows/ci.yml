@@ -1,0 +1,60 @@
+name: CI
+
+# Deterministic, offline CI for the API Automation Framework.
+#
+# The bundled example suites self-mock (each spins up an in-process contract
+# mock in beforeAll and restores BASE_URL in afterAll), so this job needs no
+# network access and no real secrets. It runs the framework suite exactly as
+# documented in docs/TESTHUB_READINESS.md:
+#
+#     npx cross-env ENVIRONMENT=dev playwright test   ->  132 passed, ~1.4s
+#
+# Note on Node version: the repo is dev-tested on Node 26, but CI pins the
+# current LTS (Node 20) for stability. The only dependency with a floor above
+# 18 is cross-env@10 (requires Node >=20.11); setup-node's "20" resolves to the
+# latest 20.x, which satisfies it. All other deps (@playwright/test, ts-node,
+# typescript, @types/node) are Node-20 compatible. Bump to 22 only if a future
+# dependency demands it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  framework-tests:
+    name: Deterministic framework suite (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ENVIRONMENT: dev
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser (chromium)
+        # The suites are API/request tests and do not launch a browser, but we
+        # install chromium so `playwright test` never blocks on a missing
+        # browser if a UI project is added later. --with-deps pulls OS libs.
+        run: npx playwright install --with-deps chromium
+
+      - name: Seed placeholder .env (no real secrets)
+        # .env is git-ignored, so a fresh checkout has none. The deterministic
+        # suite only needs the committed placeholders from .env.example; the
+        # self-mocks ignore the values entirely.
+        run: cp .env.example .env
+
+      - name: Run deterministic framework suite
+        # Fails the job on any test failure (default non-zero exit propagates).
+        run: npx cross-env ENVIRONMENT=dev playwright test

@@ -1,0 +1,195 @@
+"""
+TestHub Automation Studio — Performance Testing engine (Grafana k6).
+
+Emits a real k6 script: staged ramp, thresholds, per-request checks, and a
+JSON summary written next to the run so evidence is captured rather than
+scrolled past.
+
+The intent surface deliberately overlaps the API accelerator's — endpoint,
+method, headers, payload, auth — because that is the whole argument for the
+Studio: capture the test once, emit it for whichever engine has to prove it.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from .base import Assets, Row, field, register, section
+
+
+def _js(s) -> str:
+    return json.dumps(str(s))
+
+
+def _safe(s: str) -> str:
+    return ''.join(c for c in str(s or '').strip() if c.isalnum() or c in '-_') or 'asset'
+
+
+PROFILES = {
+    'smoke':  [('30s', 1)],
+    'load':   [('1m', 10), ('3m', 10), ('1m', 0)],
+    'stress': [('1m', 10), ('2m', 50), ('2m', 100), ('1m', 0)],
+    'soak':   [('2m', 20), ('30m', 20), ('2m', 0)],
+    'spike':  [('10s', 5), ('30s', 200), ('10s', 5), ('10s', 0)],
+}
+
+
+class PerfK6Engine:
+    id = 'perf'
+    title = 'Performance Testing'
+    emits_assets = True
+
+    @property
+    def can_execute(self) -> bool:
+        return shutil.which('k6') is not None
+
+    def preflight(self) -> tuple[bool, str]:
+        k6 = shutil.which('k6')
+        if k6:
+            return True, f'k6 found at {k6} — scripts can be generated and run.'
+        return True, ('k6 is not installed, so scripts are generated but cannot be run here. '
+                      'Install with:  brew install k6')
+
+    def schema(self):
+        return [
+            section('Target', [
+                field('assetName', 'Asset Name', required=True, placeholder='clients'),
+                field('serviceName', 'Service Name', required=True, placeholder='customer-service'),
+                field('method', 'HTTP Method', 'select', options=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], default='GET'),
+                field('baseUrl', 'Base URL', required=True, placeholder='https://api.example.com'),
+                field('endpoint', 'Endpoint', required=True, placeholder='/v1/clients', width='full'),
+            ]),
+            section('Load Profile', [
+                field('profile', 'Profile', 'select', options=list(PROFILES), default='load'),
+                field('vus', 'Peak VUs override', placeholder='(profile default)'),
+            ], note='Profiles are staged ramps. Peak VUs scales the profile proportionally.'),
+            section('Thresholds', [
+                field('p95', 'p95 duration (ms)', default='800', required=True),
+                field('errorRate', 'Max error rate', default='0.01',
+                      hint='Fraction, e.g. 0.01 = 1%'),
+                field('expectedStatus', 'Expected status', default='200'),
+            ], note='Thresholds are the pass/fail gate — k6 exits non-zero when breached, so CI fails honestly.'),
+            section('Request', [
+                field('headersJson', 'Headers (JSON)', 'textarea', width='full',
+                      placeholder='{ "Accept": "application/json" }'),
+                field('payload', 'Body (JSON)', 'textarea', width='full',
+                      placeholder='{ "name": "demo" }'),
+                field('authEnvVar', 'Bearer token env var', placeholder='API_TOKEN',
+                      hint='Name only — the value is read from the environment at run time, never written into the script.'),
+            ]),
+        ]
+
+    def build_matrix(self, cfg: dict) -> list[Row]:
+        profile = (cfg.get('profile') or 'load').lower()
+        if profile not in PROFILES:
+            raise ValueError(f'unknown load profile: {profile}')
+        stages = PROFILES[profile]
+        peak = max(v for _, v in stages) or 1
+        override = str(cfg.get('vus') or '').strip()
+        if override:
+            try:
+                scale = int(override) / peak
+                stages = [(d, max(0, round(v * scale))) for d, v in stages]
+            except ValueError:
+                raise ValueError('Peak VUs must be a whole number')
+
+        rows = [Row(
+            name=f'{profile} — staged ramp',
+            kind='positive',
+            detail=' → '.join(f'{v} VU for {d}' for d, v in stages),
+            data={'stages': stages, 'profile': profile},
+        )]
+        for tname, expr in (('p95 duration', f"p(95)<{cfg.get('p95') or 800}"),
+                            ('error rate', f"rate<{cfg.get('errorRate') or 0.01}")):
+            rows.append(Row(name=f'threshold — {tname}', kind='threshold',
+                            detail=expr, data={'threshold': expr}))
+        return rows
+
+    def render(self, cfg: dict, rows: list[Row]) -> Assets:
+        asset, service = _safe(cfg.get('assetName')), _safe(cfg.get('serviceName'))
+        out_dir = Path((cfg.get('paths') or {}).get('perf') or 'perf')
+        stages = rows[0].data['stages']
+        profile = rows[0].data['profile']
+        method = (cfg.get('method') or 'GET').upper()
+        url = (cfg.get('baseUrl') or '').rstrip('/') + '/' + (cfg.get('endpoint') or '').lstrip('/')
+
+        headers = {}
+        raw = (cfg.get('headersJson') or '').strip()
+        if raw:
+            try:
+                headers = json.loads(raw)
+            except json.JSONDecodeError as e:
+                raise ValueError(f'Headers must be valid JSON: {e}')
+        body = (cfg.get('payload') or '').strip()
+        if body:
+            try:
+                json.loads(body)
+            except json.JSONDecodeError as e:
+                raise ValueError(f'Body must be valid JSON: {e}')
+
+        env_var = _safe(cfg.get('authEnvVar') or '')
+        status = cfg.get('expectedStatus') or '200'
+
+        L = []
+        L.append("import http from 'k6/http';")
+        L.append("import { check, sleep } from 'k6';")
+        L.append("import { Rate, Trend } from 'k6/metrics';")
+        L.append('')
+        L.append('/**')
+        L.append(f' * {asset} — {service} · {profile} performance test')
+        L.append(' *')
+        L.append(' * GENERATED by TestHub Automation Studio.')
+        L.append(' * Thresholds below are the pass/fail gate: k6 exits non-zero when breached,')
+        L.append(' * so a CI stage fails on a real regression rather than on a human reading a chart.')
+        L.append(' */')
+        L.append('')
+        L.append("export const errorRate = new Rate('testhub_errors');")
+        L.append("export const latency = new Trend('testhub_latency', true);")
+        L.append('')
+        L.append('export const options = {')
+        L.append('  stages: [')
+        for d, v in stages:
+            L.append(f"    {{ duration: '{d}', target: {v} }},")
+        L.append('  ],')
+        L.append('  thresholds: {')
+        L.append(f"    http_req_duration: ['{[r.data['threshold'] for r in rows if r.kind=='threshold'][0]}'],")
+        L.append(f"    testhub_errors: ['{[r.data['threshold'] for r in rows if r.kind=='threshold'][1]}'],")
+        L.append('  },')
+        L.append('};')
+        L.append('')
+        L.append(f'const URL = __ENV.PERF_BASE_URL ? __ENV.PERF_BASE_URL + {_js(cfg.get("endpoint") or "/")} : {_js(url)};')
+        L.append('')
+        L.append('export default function () {')
+        L.append('  const headers = ' + json.dumps({str(k): str(v) for k, v in headers.items()}, indent=2).replace('\n', '\n  ') + ';')
+        if env_var:
+            L.append(f'  // Token is read from the environment at run time — never written into this file.')
+            L.append(f"  if (__ENV.{env_var}) headers['Authorization'] = `Bearer ${{__ENV.{env_var}}}`;")
+        L.append('')
+        if body and method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            L.append(f'  const payload = JSON.stringify({body});')
+            L.append(f"  const res = http.{method.lower()}(URL, payload, {{ headers }});")
+        else:
+            L.append(f"  const res = http.{method.lower()}(URL, {{ headers }});")
+        L.append('')
+        L.append('  const ok = check(res, {')
+        L.append(f"    'status is {status}': (r) => r.status === {int(status) if str(status).isdigit() else 200},")
+        L.append("    'body is not empty': (r) => !!r.body && r.body.length > 0,")
+        L.append('  });')
+        L.append('  errorRate.add(!ok);')
+        L.append('  latency.add(res.timings.duration);')
+        L.append('  sleep(1);')
+        L.append('}')
+        L.append('')
+        L.append('// Evidence: a machine-readable summary beside the run, not just console output.')
+        L.append('export function handleSummary(data) {')
+        L.append(f"  return {{ 'perf-summary-{asset}-{service}.json': JSON.stringify(data, null, 2) }};")
+        L.append('}')
+
+        assets = Assets(rows=len(rows), sheet=f'{asset}Perf')
+        assets.add(out_dir / f'{asset}-{service}.{profile}.k6.js', '\n'.join(L) + '\n')
+        return assets
+
+
+engine = register(PerfK6Engine())

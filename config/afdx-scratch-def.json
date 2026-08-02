@@ -1,0 +1,17 @@
+{
+  "$schema": "http://schemas.salesforce.com/sfdx/project/scratch-org-def.schema.json",
+  "orgName": "TestHub Agentforce Dev",
+  "edition": "Developer",
+  "features": ["Einstein1AIPlatform"],
+  "settings": {
+    "agentPlatformSettings": {
+      "enableAgentPlatform": true
+    },
+    "einsteinGptSettings": {
+      "enableEinsteinGptPlatform": true
+    },
+    "lightningExperienceSettings": {
+      "enableS1DesktopEnabled": true
+    }
+  }
+}
