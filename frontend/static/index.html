@@ -248,7 +248,7 @@ section.card.collapsed .card-title{margin-bottom:0}
               <input id="f-maxms" class="mono" placeholder="3000"></label>
           </div>
           <label style="display:block;margin-top:14px"><span class="lbl">Expected Response JSON <span style="font-weight:400;color:var(--muted)"><b></b></span></span>
-            <textarea id="f-expected" spellcheck="false" placeholder='{ "id": "__DEFINED__", "createdAt": "__DEFINED__" }' style="height:110px;font-family:'IBM Plex Mono',monospace;font-size:13px;resize:vertical"></textarea></label></div>
+            <textarea id="f-expected" spellcheck="false" placeholder="Paste the captured response payload — leave empty if none has been captured yet" style="height:110px;font-family:'IBM Plex Mono',monospace;font-size:13px;resize:vertical"></textarea></label></div>
         </section>
 
         <!-- Scenario Type -->
@@ -281,27 +281,20 @@ section.card.collapsed .card-title{margin-bottom:0}
         </div>
         <div style="flex:none;display:flex;padding:0 8px;border-bottom:1px solid var(--border);background:var(--chrome)">
           <button class="tab on" data-tab="summary">Summary</button>
-          <button class="tab" data-tab="scenarios">Scenarios <span id="tab-scn-count" class="chip mono" style="margin-left:6px;background:var(--fill-2);color:var(--text-sec)">1</span></button>
-          <button class="tab" data-tab="files">Generated Files</button>
+          <button class="tab" data-tab="files">Generated Assets</button>
         </div>
         <div class="scroll" style="flex:1;overflow-y:auto;padding:16px 18px">
 
           <div id="tab-summary">
             <div id="ready-banner"></div>
-            <div style="font-size:15px;font-weight:700;color:var(--text-hi);margin-bottom:4px">Test Summary</div>
-            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Review the captured intent before generating Playwright automation.</div>
-            <div id="summary-cards" style="display:grid;grid-template-columns:1fr 1fr;gap:11px"></div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:15px;font-weight:700;color:var(--text-hi)">Derived Scenarios</span><span id="scn-count" class="chip mono" style="background:var(--fill-2);color:var(--text-sec)">0</span></div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Every row below becomes one test in the Ortoni report — displayed before you run, never a black box.</div>
+            <div id="scn-rows" style="display:flex;flex-direction:column;gap:7px"></div>
             <div style="display:flex;align-items:baseline;gap:8px;margin:22px 0 4px"><span style="font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--muted);text-transform:uppercase">Generated Assets</span><span style="font-size:12px;color:var(--muted-2)">(preview)</span></div>
             <div id="asset-list" style="display:flex;flex-direction:column;gap:10px"></div>
             <div style="display:flex;gap:9px;margin-top:14px;padding:12px 14px;background:rgba(255,106,26,.06);border:1px solid rgba(255,106,26,.18);border-radius:12px">
               <span style="font-size:12px;line-height:1.5;color:var(--text-4)"><b style="color:var(--accent-text)">TestHub Automation Studio</b> places every file in its governed framework location — unzip at the accelerator root and folders map 1:1.</span>
             </div>
-          </div>
-
-          <div id="tab-scenarios" style="display:none">
-            <div style="font-size:15px;font-weight:700;color:var(--text-hi);margin-bottom:4px">Derived Scenarios</div>
-            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Every row below becomes one test in the Ortoni report — displayed before you run, never a black box.</div>
-            <div id="scn-rows" style="display:flex;flex-direction:column;gap:7px"></div>
           </div>
 
           <div id="tab-files" style="display:none">
@@ -604,7 +597,7 @@ function refresh() {
     + (scenarios.positive && scenarios.negative ? ' · ' : '')
     + (scenarios.negative ? 'Negative generates <b>' + negCount + ' governed scenarios</b> from Thabiso\u2019s matrix (payload \u00b7 per-field \u00b7 Accept \u00b7 media-type \u00b7 endpoint \u00b7 methods)' : '')
     + (!scenarios.positive && !scenarios.negative ? '<span style="color:var(--warn-text)">Select at least one scenario type</span>' : '');
-  $('tab-scn-count').textContent = rows.length;
+  $('scn-count').textContent = rows.length;
 
   // readiness
   const cs = checks(); const passed = cs.filter(c=>c.ok).length; const all = passed === cs.length;
@@ -621,17 +614,7 @@ function refresh() {
     + cs.map(c => '<span class="check-row" style="margin:0"><span class="check-dot ' + (c.ok?'ok':'') + '">' + (c.ok?'✓':'·') + '</span><span style="font-size:12px;color:' + (c.ok?'var(--text-2)':'var(--muted)') + '">' + c.label + '</span></span>').join('')
     + '</div></div>';
 
-  // summary cards
   $('pv-name').textContent = asset;
-  const sc = [
-    ['Method', m, 1], ['Expected Status', $('f-status').value || '—', 1],
-    ['Endpoint', $('f-endpoint').value || '—', 0, 2], ['Environment', $('f-env').value, 0],
-    ['Authentication', $('f-auth').selectedOptions[0].textContent, 0],
-    ['Scenarios', rows.length + ' test' + (rows.length===1?'':'s') + (scenarios.negative ? ' (matrix on)' : ''), 0, 2],
-  ];
-  $('summary-cards').innerHTML = sc.map(([k,v,mono,span]) =>
-    '<div class="summary-card"' + (span===2?' style="grid-column:span 2"':'') + '><div class="summary-k">' + k + '</div>'
-    + '<div style="font-size:13.5px;font-weight:600;word-break:break-word' + (mono?';font-family:\'IBM Plex Mono\',monospace;font-weight:700':'') + '">' + (v||'—') + '</div></div>').join('');
 
   // asset list
   const files = assetManifest(asset, rows);
@@ -785,11 +768,12 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', e => 
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
   e.currentTarget.classList.add('on');
   const tab = e.currentTarget.dataset.tab;
-  $('tab-summary').style.display = tab==='summary' ? 'block' : 'none';
-  $('tab-scenarios').style.display = tab==='scenarios' ? 'block' : 'none';
-  $('tab-configure').style.display = tab==='configure' ? 'block' : 'none';
-  $('tab-files').style.display = tab==='files' ? 'block' : 'none';
-  if (tab==='files') renderFilesTab();
+  ['summary','files'].forEach(t => {
+    const el = $('tab-' + t);
+    if (el) el.style.display = tab === t ? 'block' : 'none';
+  });
+  // NB: renderFilesTab() is not called here — initRunner() replaces #tab-files with the
+  // live Test Runner, so the #files-empty / #files-view nodes it targets no longer exist.
 }));
 $('btn-generate').addEventListener('click', async () => {
   const asset = slug();
@@ -934,7 +918,7 @@ refreshPathHints();
   // ── Test Runner — replaces the Generated Files tab ──────────────────────
   (function initRunner() {
     const tabBtn = document.querySelector('[data-tab="files"]');
-    if (tabBtn) tabBtn.textContent = 'Test Runner';
+    if (tabBtn) tabBtn.textContent = 'Generated Assets';
     const host = $('tab-files');
     host.innerHTML = `
       <div style="display:flex;flex-direction:column;height:100%;min-height:0;gap:10px">
