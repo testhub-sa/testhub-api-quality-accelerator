@@ -47,6 +47,14 @@ def _safe(s: str) -> str:
     return ''.join(c for c in str(s or '').strip() if c.isalnum() or c in '-_') or 'asset'
 
 
+def _repo_root() -> Path:
+    """The accelerator root — the folder holding package.json and src/."""
+    for base in Path(__file__).resolve().parents:
+        if (base / 'package.json').exists() and (base / 'src').is_dir():
+            return base
+    return Path(__file__).resolve().parents[2]
+
+
 class UiPlaywrightEngine:
     id = 'ui'
     title = 'UI Test Automation'
@@ -127,11 +135,45 @@ class UiPlaywrightEngine:
 
         assets = Assets(rows=len(rows), sheet=f'{_pascal(service)}UI')
         assets.add(spec_path, self._spec(
-            asset, service, base_url, success, expect_title, expect_url, rows))
+            asset, service, base_url, success, expect_title, expect_url, rows,
+            spec_dir=spec_dir))
         return assets
 
+    @staticmethod
+    def _repo_relative_file_url(base_url: str, spec_dir: Path | None) -> str | None:
+        """For a file:// URL inside the repo, the hop from the spec to it.
+
+        Returns None for http(s) — a real application URL is meant to be
+        absolute — and None for a file:// URL outside the repo, which cannot be
+        expressed relatively in any useful way.
+
+        The bug this exists to stop: fixtures live in the repo, so a tester
+        pointing the Studio at test-data/fixtures/login.html got their own
+        absolute path frozen into a committed spec. It passed for them and
+        failed for everyone else, including CI, which is the worst shape a test
+        failure can take — it looks like the other machine is broken.
+        """
+        raw = str(base_url or '').strip()
+        if not raw.startswith('file://'):
+            return None
+        from urllib.parse import unquote, urlparse
+        target = Path(unquote(urlparse(raw).path))
+        # Engine defaults are repo-relative; app.py resolves them against the
+        # repo root before render(), so spec_dir is absolute in normal use.
+        base = spec_dir if spec_dir and spec_dir.is_absolute() else None
+        if base is None:
+            return None
+        try:
+            root = Path(_repo_root())
+            if not target.resolve().is_relative_to(root):
+                return None
+            import os as _os
+            return _os.path.relpath(target.resolve(), base.resolve())
+        except (OSError, ValueError):
+            return None
+
     def _spec(self, asset, service, base_url, success, expect_title,
-              expect_url, rows) -> str:
+              expect_url, rows, spec_dir: Path | None = None) -> str:
         tag = f'@{_pascal(asset)}_UI'
         el_used = sorted({s['action'] for r in rows for s in r.data.get('steps', [])})
         el_import = ', '.join(el_used + ['expectVisible', 'expectHidden',
@@ -145,6 +187,15 @@ class UiPlaywrightEngine:
         out.append(' * keyword layer, never raw Playwright, so the execution engine can be')
         out.append(' * replaced without regenerating this file.')
         out.append(' */')
+        # A file:// base URL pointing inside the repo is emitted as a path
+        # resolved at RUN time. Baking the absolute path in is correct exactly
+        # once — on the machine that generated it — and this actually shipped:
+        # a committed suite carried an author's scratchpad path and failed on
+        # CI and on every other clone while passing for its author.
+        local_rel = self._repo_relative_file_url(base_url, spec_dir)
+        if local_rel:
+            out.append("import * as path from 'node:path';")
+            out.append("import { pathToFileURL } from 'node:url';")
         out.append("import { test } from '@playwright/test';")
         # goToURL, NOT openURL. In the team's BrowserActions, openURL() opens a NEW
         # browser (openBrowser + goToURL), so calling it per test would leak one
@@ -152,7 +203,13 @@ class UiPlaywrightEngine:
         out.append("import { openBrowser, goToURL, closeAllBrowsers } from '../../ui/browserActions';")
         out.append(f"import {{ {el_import} }} from '../../ui/elementActions';")
         out.append('')
-        out.append(f"const BASE_URL = process.env.UI_BASE_URL || '{_ts(base_url)}';")
+        if local_rel:
+            out.append('// Resolved from THIS file at run time, so the suite travels between')
+            out.append('// machines and CI. Set UI_BASE_URL to point it somewhere else.')
+            out.append("const BASE_URL = process.env.UI_BASE_URL")
+            out.append(f"  || pathToFileURL(path.resolve(__dirname, '{_ts(local_rel)}')).href;")
+        else:
+            out.append(f"const BASE_URL = process.env.UI_BASE_URL || '{_ts(base_url)}';")
         out.append('')
         out.append(f"test.describe('{_ts(asset)} UI — {_ts(service)}', () => {{")
         out.append('  test.beforeAll(async () => { await openBrowser(); });')

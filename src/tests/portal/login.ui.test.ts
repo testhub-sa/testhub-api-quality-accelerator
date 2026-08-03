@@ -5,11 +5,18 @@
  * keyword layer, never raw Playwright, so the execution engine can be
  * replaced without regenerating this file.
  */
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from '@playwright/test';
 import { openBrowser, goToURL, closeAllBrowsers } from '../../ui/browserActions';
 import { click, fill, expectVisible, expectHidden, expectTitle, expectUrlContains } from '../../ui/elementActions';
 
-const BASE_URL = process.env.UI_BASE_URL || 'file:///private/tmp/claude-503/-Users-macm2/5ab00840-0389-4acc-9598-b17288490636/scratchpad/extracted/testhub api accelerator framework update/test-data/fixtures/login.html';
+// Resolved from THIS file's location, not from wherever it was generated.
+// A generated absolute path is correct exactly once — on the machine that
+// generated it. This suite previously carried one, so it failed on CI and on
+// every other clone while passing for its author.
+const BASE_URL = process.env.UI_BASE_URL
+  || pathToFileURL(path.resolve(__dirname, '../../../test-data/fixtures/login.html')).href;
 
 test.describe('portal UI — login', () => {
   test.beforeAll(async () => { await openBrowser(); });
