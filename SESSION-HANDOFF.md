@@ -16,15 +16,15 @@ because the token has repo-level but not org-level access to `testhub-sa`; trans
 |---|---|---|
 | API | executing | 132 tests, offline |
 | UI | executing | 5/5 on the Salesforce accelerator's **own** `BrowserActions` |
-| Mobile | executing | passing on a booted Android emulator (Appium/UiAutomator2) |
+| Mobile | executing | Android emulator + iOS simulator, via **Mobilewright** (Appium retired) |
 | Performance | executing | k6 ran: thresholds ok, 60 checks, evidence JSON written |
 | Security | executing | ZAP 2.17 "Automation plan succeeded", 57 PASS, HTML+JSON reports |
 | AI Agentic | executing | 6/6 — 3 capability, 3 refusal |
 | Salesforce | assets only | needs a scratch org |
 | Agentforce | assets only | needs Agentforce-enabled scratch org |
 
-Preflight is **measured, not assumed**: `adb devices`, Appium `/status`, k6 and ZAP on disk
-(including the macOS `.app` bundle `which` cannot see), `AGENT_ENDPOINT`.
+Preflight is **measured, not assumed**: `adb devices`, `mobilecli devices`, k6 and ZAP on disk
+(including the macOS `.app` bundle `which` cannot see), `sf org list`, `AGENT_ENDPOINT`.
 
 ## Restart the environment
 
@@ -44,9 +44,9 @@ node test-data/fixtures/agent-server.mjs 8901
 ollama serve                                    # :11434
 node test-data/fixtures/ollama-bridge.mjs       # :8902  -> AGENT_ENDPOINT=http://127.0.0.1:8902/chat
 
-# Mobile
-appium --port 4723
+# Mobile — Mobilewright drives the device itself; there is no Appium server to start.
 ~/Library/Android/sdk/emulator/emulator -avd Pixel_7 -no-snapshot-load -no-audio -no-boot-anim
+xcrun simctl boot 'iPhone 16e'                  # iOS: use a 26.0 runtime, NOT 26.5 (see TEAM-RUNBOOK.md)
 
 # Full suite
 AGENT_ENDPOINT=http://127.0.0.1:8901/chat npx cross-env ENVIRONMENT=dev npx playwright test

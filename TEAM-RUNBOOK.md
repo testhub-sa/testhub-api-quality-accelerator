@@ -1,0 +1,172 @@
+# TestHub Automation Studio — Team Runbook
+
+**Start here.** The other docs in this repo are history: how we got to each decision
+(`docs/`), what a past session left behind (`SESSION-HANDOFF.md`), how the framework
+itself is laid out (`FRAMEWORK_GUIDE.md`). This file is the one you need to run the
+thing on your own machine and see it work.
+
+---
+
+## 1. Fifteen minutes to a running Studio
+
+Verified by cloning this repo into an empty directory and following only these steps.
+
+```bash
+git clone <repo-url> testhub-automation-studio
+cd testhub-automation-studio
+
+npm install
+npx playwright install
+
+# DO NOT SKIP. Without .env the example suites fail on their first run —
+# verified: 1 failed / 29 did not run before this step, 30 passed after it.
+cp .env.example .env
+# Then set API_KEY to the public demo key named in .env.example to run the
+# bundled examples as-is, or to your own key.
+
+cd frontend
+python3 -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
+pip install flask openpyxl
+python3 app.py
+```
+
+The Studio opens a browser at `http://127.0.0.1:5000` (it falls back to 5050 then 8000
+if a port is taken). If it says *"already running … refusing to start a second
+instance"*, that is deliberate — two Studios would share one `drafts/draft.json`.
+
+**You now have eight engines in the left rail, and you can generate assets from all
+eight.** Running what they generate is a separate question — that is section 2.
+
+---
+
+## 2. What you can run, and what you need to install
+
+This is the honest split, and it is the part worth understanding before you demo
+anything.
+
+Every engine **emits assets with nothing extra installed.** That is the product: you
+describe test intent, the Studio writes governed, reviewable automation. Whether your
+machine can also *execute* those assets depends on what is on it, and the Studio tells
+you which — it probes your machine rather than assuming.
+
+| Engine | Generate | Execute needs | Install |
+|---|---|---|---|
+| **API** | ✅ | nothing beyond npm | already done in §1 |
+| **UI** | ✅ | Node 18+ / Playwright | already done in §1 |
+| **Performance** | ✅ | k6 | `brew install k6` |
+| **Security** | ✅ | OWASP ZAP | [download ZAP](https://www.zaproxy.org/download/) |
+| **LLM Security** | ✅ | garak | `uv tool install garak` — **isolated, never in the Studio venv** (it pulls torch + transformers) |
+| **Mobile** | ✅ | Android emulator or iOS simulator | Android Studio, and/or Xcode |
+| **Salesforce** | ✅ | your own authenticated org | `sf org login web` |
+| **Agentforce** | ✅ | your own Agentforce-enabled scratch org | see §5 |
+
+**The five-minute demo path is API + UI.** They need nothing beyond §1. If you are
+showing this to someone and want zero risk, show those two.
+
+### Preflight is measured, not assumed
+
+Each engine probes for what it needs — `adb devices`, `mobilecli devices`, `sf org
+list`, k6 and ZAP on disk (including macOS `.app` bundles that `which` cannot see),
+`AGENT_ENDPOINT` — and reports what it found. A missing tool produces a clear
+"not installed, here is the install command" state, never a stack trace and never a
+silent no-op.
+
+So if an engine shows amber on your machine, that is the system working. Read the
+reason: it names the tool and the command.
+
+---
+
+## 3. Known walls — read before you hit them
+
+These cost real time to find. None of them are things you can reason your way past.
+
+**iOS: use a 26.0 simulator, not 26.5.** On the iOS 26.5 runtime, the devicekit 0.0.23
+agent's WebDriverAgent never becomes ready — at any timeout. It is a runtime/agent
+incompatibility, not a configuration you can fix. iOS 26.0 works.
+
+**iOS first run is slow, and that is expected.** A cold run downloads the agent,
+installs an XCUITest runner and waits for WebDriverAgent — measured at 23.5s on a
+virgin simulator. The engine floors the iOS timeout at 180s so this cannot look like a
+test failure. Do not "helpfully" lower it.
+
+**Real iOS devices need a provisioning profile you supply.** `mobilecli` re-signs the
+test runner but never rewrites its bundle ID, so the profile must be a **wildcard**
+(`TEAMID.*`). This is normal for mobile CI — the client provides the profile. Simulator
+testing is fully proven; real-device is not, and we have not run it.
+
+**Mobile is Mobilewright, not Appium.** Appium is retired. Anything in `docs/` or
+`SESSION-HANDOFF.md` that says otherwise is a historical record. There is no Appium
+server to start.
+
+**Mobile assets are a separate npm workspace on purpose.** `@mobilewright/test` bundles
+its own `@playwright/test`; sharing the accelerator's `node_modules` produces "two
+different versions of @playwright/test" and nothing runs.
+
+**A Salesforce Starter trial cannot be a Dev Hub.** The Dev Hub settings page simply
+404s. You need a Developer Edition org. This is the single most time-wasting dead end
+in the whole setup.
+
+---
+
+## 4. Proving it works
+
+```bash
+# Studio unit tests — determinism, safety invariants, catalog integrity
+frontend/.venv/bin/python -m pytest frontend/tests -q          # 27 passing
+
+# The framework's own suites (both verified on a clean clone)
+npx cross-env ENVIRONMENT=dev playwright test src/tests/formExample   # 30 passed
+npx cross-env ENVIRONMENT=dev playwright test src/tests/portal        #  5 passed — UI
+```
+
+The generator tests are worth understanding, because they are what makes the output
+trustworthy rather than merely present. They assert that the same intent produces
+byte-identical assets (without which no golden-file review is possible), that no
+invented HTTP status codes appear, and that no secret literal is ever written into a
+generated asset.
+
+---
+
+## 5. Salesforce and Agentforce — you need your own org
+
+You cannot use someone else's. Both engines need an org you have authenticated.
+
+1. Sign up for a **Developer Edition** org (not a Starter trial — see §3).
+2. Enable Dev Hub: Setup → Dev Hub → toggle on. The toggle reads "Enabled" when it is
+   on, and the UI is genuinely ambiguous. The definitive check is not the page — it is
+   `sf data query -q "SELECT Id FROM ScratchOrgInfo" -o <alias>` succeeding.
+3. `sf org login web`
+4. `sf org create scratch -f config/afdx-scratch-def.json -a MyDev -d 30`
+
+Scratch orgs expire. Check yours before you demo: `sf org list --json`.
+
+---
+
+## 6. Three defects we found in the team's Salesforce framework
+
+Found while running the existing framework against a real scratch org. **Nothing was
+changed in the team's repos** — these are reports, for whoever owns that code.
+
+| Where | Problem | What actually works |
+|---|---|---|
+| `LoginPage` | Expects `#password`, but a scratch org renders the "Log In to Sandbox" page | Handle the sandbox login form |
+| modal selector | `section.slds-modal` | `div.slds-modal` |
+| field selector | `lightning-input-field[field-name="FirstName"] input` returns **0 matches** | `input[name="firstName"]` |
+
+All three were observed against a live org, not inferred from reading the code.
+
+---
+
+## 7. Where things stand
+
+**Proven end to end, executing:** API, UI, Performance, Security, LLM Security, Mobile
+(Android emulator + iOS simulator), AI Agentic.
+
+**Assets proven, execution needs your org:** Salesforce, Agentforce.
+
+**Not done:** real-device iOS (needs a provisioning profile), and the UI engine against
+a real Cloud23 application (needs Cloud23 access).
+
+Some source files under `src/ui/` are vendored from Vijay's branch and carry attribution
+headers naming him as the author.

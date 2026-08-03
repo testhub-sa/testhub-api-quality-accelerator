@@ -127,6 +127,15 @@ def catalog() -> list[dict]:
             'canExecute': e.can_execute,
             'ready': ready,
             'reason': reason,
+            # An engine with no schema() is not an error: `api`, `ui` and `sf`
+            # predate the declarative panel and ship hand-built HTML instead.
+            # But the two cases must stay TELLABLE APART. A bare `else []` reads
+            # in the payload as "this engine has zero fields", which is exactly
+            # what a NEW engine wired to the generic panel and missing its
+            # schema also looks like — and that renders as an empty panel with
+            # no error anywhere. `hasSchema` lets the frontend say "bespoke
+            # panel" instead of silently drawing nothing.
+            'hasSchema': hasattr(e, 'schema'),
             'schema': e.schema() if hasattr(e, 'schema') else [],
         })
     return sorted(out, key=lambda d: d['id'])
