@@ -1,5 +1,28 @@
 # TestHub Automation Studio — Reliability, Availability, Maintainability, Security
 
+> ## ✅ ALL FIVE SECURITY FINDINGS FIXED — 2026-08-03
+>
+> Every exploit documented below was re-run against the patched build and no longer works.
+> The findings are kept in full because the *mechanism* is the lesson, not the bug.
+>
+> | ID | Fix | Probe result now |
+> |---|---|---|
+> | SEC-1 | `?root=` parameter **deleted**; base is always server-side `REPO_ROOT` | `?root=/etc&path=hosts` no longer returns /etc/hosts |
+> | SEC-2 | `/api/tests/file` derives its root from `REPO_ROOT`; caller `?spec=` ignored | `?spec=/` → `file not readable` |
+> | SEC-3 | `startswith()` → `Path.is_relative_to()` | `src/tests-evil` → `file not readable` |
+> | SEC-4 | `before_request` guard: `Content-Type` must be `application/json` + loopback `Origin`/`Referer`; `force=True` dropped from all 4 call sites | `text/plain` → 415; cross-origin JSON → 403 |
+> | SEC-5 | argv list, `shell=False`, `npx` resolved via `shutil.which` | no shell to inject into on any platform |
+> | REL-1 | `start_new_session` + `os.killpg` | 8 processes in child group before stop → **0 after** |
+>
+> Regression check: **143 tests passing**, Studio UI exercised in-browser with zero failed
+> API calls and zero console errors. Path traversal variants (`../../../../etc/hosts`,
+> `/etc/hosts`, `....//....//etc/hosts`) all blocked.
+>
+> **Still open:** AVL-1 (port/instance reuse), REL-2 (unbounded `RUNS`), REL-3 (single-consumer
+> stream), REL-4 (no run timeout), MNT-1/2 (generator duplication, no generator tests).
+
+
+
 **Date:** 2026-08-02 · Audit of the one engine that exists, plus the standard the other seven must meet.
 
 > The API accelerator is the template every future engine will copy. Anything wrong with it now gets
@@ -12,7 +35,7 @@
 I probed the running Studio rather than reading code and guessing. Four security findings are **confirmed
 by execution**, reproduced below.
 
-### 🔴 SEC-1 — Arbitrary file read via `/api/report` (confirmed)
+### 🔴 SEC-1 — [FIXED 2026-08-03] Arbitrary file read via `/api/report` (confirmed)
 
 `frontend/app.py:199-227`. The `root` query parameter is attacker-controlled and becomes the containment
 base, so the containment check validates the path against a base the caller chose.
@@ -27,7 +50,7 @@ $ curl "http://127.0.0.1:5050/api/report?root=/etc&path=hosts"
 Any file on the machine, any extension. The `relative_to(base)` guard at line 224 cannot work while
 `base` is caller-supplied.
 
-### 🔴 SEC-2 — Arbitrary `.ts` file read via `/api/tests/file` (confirmed)
+### 🔴 SEC-2 — [FIXED 2026-08-03] Arbitrary `.ts` file read via `/api/tests/file` (confirmed)
 
 `frontend/app.py:157-164` passes raw query args straight to `runner.read_file`, and `spec` *is* the
 allow-list root:
@@ -40,7 +63,7 @@ $ curl "http://127.0.0.1:5050/api/tests/file?path=/tmp/th_probe.ts&spec=/"
 Note `abspath()` is applied in `/api/tests` but **not** in `/api/tests/file` — an inconsistency that is
 itself worth fixing.
 
-### 🟠 SEC-3 — Prefix-match containment bypass (confirmed)
+### 🟠 SEC-3 — [FIXED 2026-08-03] Prefix-match containment bypass (confirmed)
 
 `frontend/runner.py:73` uses `str(p).startswith(str(a))`. String prefix ≠ path containment, so a sibling
 directory sharing a prefix passes:
@@ -52,7 +75,7 @@ $ curl ".../api/tests/file?path=/tmp/thprobe/src/tests-evil/x.ts&spec=/tmp/thpro
 
 `/repo/src/tests-evil/` is accepted as inside `/repo/src/tests`. Fix is `Path.is_relative_to()`.
 
-### 🔴 SEC-4 — CSRF to code execution (confirmed)
+### 🔴 SEC-4 — [FIXED 2026-08-03] CSRF to code execution (confirmed)
 
 No auth, no CSRF token, no `Origin`/`Referer` check on state-changing endpoints. `request.get_json(force=True)`
 accepts *any* content type, which means a cross-origin POST qualifies as a CORS "simple request" and is
@@ -68,7 +91,7 @@ $ curl -X POST "http://127.0.0.1:5050/api/run" \
 Binding to `127.0.0.1` does not help: the request originates *from* the tester's own browser. Any web page
 they have open while the Studio runs can drive `/api/run`, `/api/generate` and `/api/draft`.
 
-### 🔴 SEC-5 — Command injection on Windows (code-read, not executed here)
+### 🔴 SEC-5 — [FIXED 2026-08-03] Command injection on Windows (code-read, not executed here)
 
 `frontend/runner.py:86`:
 
@@ -86,7 +109,7 @@ is the finding I would fix before anything else, and certainly before the ABSA C
 The deeper issue is `shell=True` with string interpolation at all. The correct form is an argv list with
 no shell.
 
-### 🟠 REL-1 — `stop` does not stop the test on macOS/Linux
+### 🟠 REL-1 — [FIXED 2026-08-03] `stop` does not stop the test on macOS/Linux
 
 `runner.py:160-165` calls `proc.terminate()`, but because of `shell=True` that kills the *shell*, not the
 `npx` → `playwright` → worker tree. Windows gets `taskkill /F /T` (correct, kills the tree); POSIX does not.

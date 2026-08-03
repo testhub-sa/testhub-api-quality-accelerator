@@ -15,6 +15,7 @@ import os
 import re
 import queue
 import shlex
+import shutil
 import signal
 import subprocess
 import threading
@@ -65,12 +66,21 @@ def list_assets(spec_path: str, request_path: str | None = None) -> dict:
 
 
 def read_file(abs_path: str, spec_path: str, request_path: str | None) -> str | None:
-    """Safe read: only files inside the configured framework folders."""
+    """Safe read: only .ts files inside the configured framework folders.
+
+    SEC-3: containment was `str(p).startswith(str(a))`, which is a STRING prefix
+    test, not a path test — '/repo/src/tests-evil/x.ts' passes as inside
+    '/repo/src/tests'. `is_relative_to` compares path components.
+
+    NOTE: app.py's /api/tests/file no longer calls this with caller-supplied
+    roots (SEC-2); it validates against REPO_ROOT itself. This function is kept
+    correct for any internal caller.
+    """
     p = Path(abs_path).resolve()
     allowed = [Path(spec_path).resolve()]
     if request_path:
         allowed.append(Path(request_path).resolve())
-    if not any(str(p).startswith(str(a)) for a in allowed):
+    if not any(p.is_relative_to(a) for a in allowed):
         return None
     if p.suffix != '.ts' or not p.is_file():
         return None
@@ -79,15 +89,49 @@ def read_file(abs_path: str, spec_path: str, request_path: str | None) -> str | 
 
 # ───────────────────────── execution ─────────────────────────
 
+def _resolve_npx() -> str | None:
+    """Locate npx without a shell. On Windows it is npx.cmd, which is exactly
+    what `shell=True` used to resolve for us."""
+    for name in ('npx.cmd', 'npx') if os.name == 'nt' else ('npx',):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
 def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
-    """Spawn the playwright run; returns a run id whose output can be streamed."""
+    """Spawn the playwright run; returns a run id whose output can be streamed.
+
+    SEC-5: this used to build ONE STRING and hand it to `shell=True`, with
+    `shlex.quote` applied only when `os.name != 'nt'`. On Windows the
+    caller-supplied test path went in raw, so rel = 'x.test.ts & whoami'
+    executed. Chained with the CSRF hole (SEC-4) that was remote code execution
+    on a tester's machine — and Windows is a first-class target here
+    (build_exe.bat, the PyInstaller spec, the .bat launcher all ship).
+
+    Now: an argv list with shell=False. No quoting, no interpolation, no shell to
+    inject into on any platform.
+
+    REL-1: `shell=False` also fixes stop. Previously terminate() killed the shell
+    and left npx/playwright orphaned. start_new_session puts the child in its own
+    process group so stop_run can signal the whole tree.
+    """
     env_name = re.sub(r'[^A-Za-z0-9_-]', '', environment or 'dev').lower()
     rel = rel_test_path.replace('\\', '/')
-    cmd = f'npx cross-env ENVIRONMENT={env_name} playwright test {shlex.quote(rel) if os.name != "nt" else rel}'
 
+    npx = _resolve_npx()
     run_id = uuid.uuid4().hex[:12]
     q = queue.Queue()
-    q.put(f'$ {cmd}')
+
+    if npx is None:
+        q.put('[runner] npx not found on PATH — install Node.js 18+')
+        q.put(None)
+        RUNS[run_id] = {'proc': None, 'queue': q, 'done': True, 'exit': -1, 'report': None}
+        return run_id
+
+    argv = [npx, 'cross-env', f'ENVIRONMENT={env_name}', 'playwright', 'test', rel]
+
+    q.put('$ ' + ' '.join(shlex.quote(a) for a in argv))   # display only
     q.put(f'  (cwd: {repo_root})')
     q.put('')
 
@@ -95,11 +139,17 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
     child_env['FORCE_COLOR'] = '0'          # clean text for the CLI window
     child_env['CI'] = '1'                    # non-interactive playwright output
 
+    popen_kw = {}
+    if os.name != 'nt':
+        popen_kw['start_new_session'] = True          # own process group -> killpg
+    else:
+        popen_kw['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+
     try:
         proc = subprocess.Popen(
-            cmd,
+            argv,
             cwd=repo_root,
-            shell=True,                      # resolves npx on Windows (npx.cmd)
+            shell=False,                     # SEC-5 — never a shell
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -107,10 +157,12 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
             errors='replace',
             env=child_env,
             bufsize=1,
+            **popen_kw,
         )
     except Exception as e:
         q.put(f'[runner] failed to start: {e}')
-        RUNS[run_id] = {'proc': None, 'queue': q, 'done': True, 'exit': -1}
+        q.put(None)
+        RUNS[run_id] = {'proc': None, 'queue': q, 'done': True, 'exit': -1, 'report': None}
         return run_id
 
     RUNS[run_id] = {'proc': proc, 'queue': q, 'done': False, 'exit': None, 'report': None}
@@ -158,10 +210,17 @@ def stop_run(run_id: str) -> bool:
         return False
     try:
         if os.name == 'nt':
-            subprocess.run(f'taskkill /F /T /PID {run["proc"].pid}', shell=True,
+            # argv form, no shell — the PID is ours, but keep it out of a shell anyway.
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(run['proc'].pid)],
                            capture_output=True)
         else:
-            run['proc'].terminate()
+            # REL-1: terminate() only ever killed the shell, leaving npx ->
+            # playwright -> workers running. start_new_session() gave the child
+            # its own process group, so signal the GROUP and the tree dies.
+            try:
+                os.killpg(os.getpgid(run['proc'].pid), signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                run['proc'].terminate()
         return True
     except Exception:
         return False

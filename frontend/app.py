@@ -58,6 +58,51 @@ app = Flask(__name__, static_folder=str(STATIC_DIR))
 DRAFT_FILE = APP_DIR / 'drafts' / 'draft.json'
 
 
+# ───────────────────────── SEC-4: CSRF defence ─────────────────────────
+#
+# Binding to 127.0.0.1 is NOT protection: the attacker's request comes FROM the
+# tester's own browser, which is already inside the loopback boundary. Any page
+# they had open could drive /api/run — and combined with the shell interpolation
+# in runner.py (SEC-5) that was remote code execution on a tester's laptop.
+#
+# What made it exploitable: `request.get_json(force=True)` parses a body
+# regardless of Content-Type, so a cross-origin POST with `text/plain` qualifies
+# as a CORS "simple request" and is sent WITHOUT a preflight the browser could
+# block. Verified: a text/plain POST with an evil Origin spawned a process.
+#
+# Two independent gates, both required:
+#   1. Content-Type must be exactly application/json  -> no longer a simple
+#      request, so the browser must preflight, and we never answer preflights.
+#   2. Origin/Referer, when present, must be a loopback origin.
+
+_ALLOWED_HOSTS = {'127.0.0.1', 'localhost', '[::1]'}
+
+
+def _origin_is_local(value: str) -> bool:
+    if not value:
+        return False
+    try:
+        from urllib.parse import urlparse
+        host = urlparse(value).hostname
+    except Exception:
+        return False
+    return host in _ALLOWED_HOSTS
+
+
+@app.before_request
+def _guard_state_changing_requests():
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        return None
+    ctype = (request.content_type or '').split(';')[0].strip().lower()
+    if ctype != 'application/json':
+        return jsonify({'ok': False,
+                        'error': 'Content-Type must be application/json'}), 415
+    origin = request.headers.get('Origin') or request.headers.get('Referer') or ''
+    if origin and not _origin_is_local(origin):
+        return jsonify({'ok': False, 'error': 'cross-origin request rejected'}), 403
+    return None
+
+
 @app.get('/')
 def index():
     return send_from_directory(app.static_folder, 'index.html')
@@ -65,7 +110,7 @@ def index():
 
 @app.post('/api/draft')
 def save_draft():
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     DRAFT_FILE.parent.mkdir(parents=True, exist_ok=True)
     DRAFT_FILE.write_text(json.dumps(data, indent=2), encoding='utf-8')
     return jsonify({'ok': True, 'saved': str(DRAFT_FILE)})
@@ -80,7 +125,7 @@ def load_draft():
 
 @app.post('/api/generate')
 def generate_assets():
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     engine_id = (data.get('engine') or 'api').lower()
 
     # The draft fallback and the assetName/serviceName pair are API-engine rules
@@ -149,7 +194,7 @@ def api_preview():
     matrix in JavaScript is how a preview quietly stops matching the output —
     which would make "displayed before you run, never a black box" untrue.
     """
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     eng = engines.get((data.get('engine') or '').lower())
     if eng is None:
         return jsonify({'ok': False, 'error': 'unknown engine'}), 400
@@ -212,16 +257,38 @@ def main():
 
 # ───────────── Test Runner API ─────────────
 
+def _contained(candidate: Path, root: Path = None) -> Path | None:
+    """Resolve `candidate` and return it ONLY if it lives under the repo root.
+
+    SEC-1/2/3. Containment must be checked against a SERVER-controlled root.
+    Every earlier version of this let the caller supply the base — via ?root= or
+    via ?spec= doubling as the allow-list — which makes the check validate a path
+    against a base the attacker chose. `?root=/etc&path=hosts` returned /etc/hosts;
+    `?spec=/` read any .ts on disk.
+
+    is_relative_to(), not startswith(): '/repo/src/tests-evil' has the string
+    prefix '/repo/src/tests' but is not inside it.
+    """
+    base = (root or Path(REPO_ROOT)).resolve()
+    try:
+        resolved = Path(candidate).resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved if resolved.is_relative_to(base) else None
+
+
 @app.get('/api/tests')
 def api_tests():
     spec = request.args.get('spec', '')
     req = request.args.get('request', '') or None
     if not spec:
         return jsonify({'ok': False, 'error': 'spec path required'}), 400
-    spec = abspath(spec)
-    req = abspath(req) if req else None
+    spec_p = _contained(abspath(spec))
+    req_p = _contained(abspath(req)) if req else None
+    if spec_p is None:
+        return jsonify({'ok': False, 'error': 'path outside the accelerator root'}), 403
     try:
-        data = runner.list_assets(spec, req)
+        data = runner.list_assets(str(spec_p), str(req_p) if req_p else None)
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
     return jsonify({'ok': True, **data})
@@ -229,17 +296,17 @@ def api_tests():
 
 @app.get('/api/tests/file')
 def api_tests_file():
-    content = runner.read_file(request.args.get('path', ''),
-                               request.args.get('spec', ''),
-                               request.args.get('request', '') or None)
-    if content is None:
+    # SEC-2: the caller no longer supplies the allow-list. The only readable
+    # region is the repo root, derived server-side; ?spec=/ is now meaningless.
+    target = _contained(abspath(request.args.get('path', '')))
+    if target is None or target.suffix != '.ts' or not target.is_file():
         return jsonify({'ok': False, 'error': 'file not readable'}), 404
-    return jsonify({'ok': True, 'content': content})
+    return jsonify({'ok': True, 'content': target.read_text(encoding='utf-8', errors='replace')})
 
 
 @app.post('/api/run')
 def api_run():
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     rel = data.get('rel')
     env = data.get('environment', 'dev')
     # Always run from the accelerator root — that's where node_modules,
@@ -269,15 +336,17 @@ def api_report():
     Prefers the path parsed from the run output; otherwise serves the newest
     .html found under the repo's ortoni-report / playwright-report folders.
     """
-    root = request.args.get('root', '')
+    # SEC-1: the `root` query parameter is GONE. It used to become the
+    # containment base, so `?root=/etc&path=hosts` served /etc/hosts — the guard
+    # below validated the path against a base the caller chose. The base is now
+    # always the server's REPO_ROOT.
     rel = request.args.get('path', '')
-    base = Path(root).resolve() if root else REPO_ROOT
+    base = Path(REPO_ROOT).resolve()
 
     candidate = None
     if rel:
         p = Path(rel)
-        candidate = p if p.is_absolute() else (base / rel)
-        candidate = candidate.resolve()
+        candidate = _contained(p if p.is_absolute() else (base / rel))
     if not candidate or not candidate.exists():
         # fallback: newest html under known report dirs
         newest, newest_mtime = None, -1
@@ -292,10 +361,10 @@ def api_report():
 
     if not candidate or not candidate.exists():
         return jsonify({'ok': False, 'error': 'report not found'}), 404
-    # safety: report must live under the repo root
-    try:
-        candidate.resolve().relative_to(base)
-    except ValueError:
+    # Belt and braces: _contained() already enforced this for the ?path= branch,
+    # and the fallback only walks dirs under `base` — but re-check, because this
+    # is the line that actually hands bytes to the caller.
+    if _contained(candidate) is None or candidate.suffix.lower() != '.html':
         return jsonify({'ok': False, 'error': 'report outside repo'}), 403
     return send_from_directory(candidate.parent, candidate.name)
 

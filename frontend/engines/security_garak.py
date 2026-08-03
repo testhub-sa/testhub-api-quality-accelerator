@@ -1,3 +1,32 @@
+# =============================================================================
+# NOT REGISTERED - KNOWN DEFECT. Do not add to engines/__init__.py until fixed.
+# =============================================================================
+# An adversarial verification REFUTED this engine. The defect is load-bearing:
+#
+#   render() emits a RELATIVE report prefix, and the generated gate resolves
+#   "$REPORT_PREFIX.report.jsonl" against the CWD. garak does not. Per
+#   garak/command.py:58-75 and garak/core.yaml:38 (report_dir: garak_runs), a
+#   relative report_dir resolves against the XDG data home, so the report lands at
+#       ~/.local/share/garak/garak_runs/<prefix>.report.jsonl
+#   The gate looks in the wrong place, finds nothing, and exits 1.
+#   A FULLY SUCCESSFUL SCAN THEREFORE FAILS THE BUILD.
+#
+#   It was masked in development because the only live test used an ABSOLUTE
+#   prefix (/tmp/gout2/smokerun), where pathlib's absolute-override makes both
+#   resolutions coincide.
+#
+#   The Studio form cannot express a workaround: _safe() strips "/" and ".".
+#
+# FIX BEFORE REGISTERING, one of:
+#   (a) resolve the report path the way garak does and point the gate there; or
+#   (b) pass --report_prefix with an absolute path derived from the engine's
+#       configured output dir, and relax _safe() for that one field.
+#
+# Either fix needs an END-TO-END run with garak installed. garak pulls torch +
+# transformers (~3-4 GB) and was never installed here, so this engine has never
+# completed a real scan. A fix that cannot be tested is a guess.
+# =============================================================================
+
 """
 TestHub Automation Studio — LLM Security Scanning engine (NVIDIA garak).
 
