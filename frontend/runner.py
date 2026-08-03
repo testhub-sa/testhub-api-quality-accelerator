@@ -42,6 +42,139 @@ def _evict_finished_runs() -> None:
         RUNS.pop(finished.pop(0), None)
 
 
+
+
+# ───────────────────── executable asset kinds ─────────────────────
+#
+# The Studio emits assets for nine engines, but this runner could only ever
+# execute ONE of them: `npx playwright test`. A client could generate a k6
+# script, a ZAP plan or a garak scan and then have no way to run it from the
+# Studio at all — they had to drop to a terminal, which defeats the point of a
+# governed workspace.
+#
+# Each kind declares how to FIND its assets and how to RUN them. Adding a tenth
+# engine means adding a row here, not editing the runner.
+#
+# `cmd` receives (path_to_asset, repo_root, env_name) and returns argv.
+# `probe` reports whether the runtime is present, so the UI can say "k6 is not
+# installed" instead of failing a run.
+
+def _which(*names):
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    return None
+
+
+def _garak_bin():
+    """garak is deliberately installed OUTSIDE the Studio venv (it pulls torch),
+    so it is usually not on the Studio process's PATH. Look where the common
+    isolated-install tools put it before giving up."""
+    found = _which('garak')
+    if found:
+        return found
+    home = Path.home()
+    for c in (home / '.venvs/garak/bin/garak',
+              home / '.local/bin/garak',                      # pipx / uv tool
+              home / '.local/pipx/venvs/garak/bin/garak'):
+        if c.is_file():
+            return str(c)
+    return None
+
+
+def _zap_bin():
+    found = _which('zap.sh')
+    if found:
+        return found
+    for p in ('/Applications/ZAP.app/Contents/Java/zap.sh',
+              '/Applications/OWASP ZAP.app/Contents/Java/zap.sh'):
+        if Path(p).is_file():
+            return p
+    return None
+
+
+ASSET_KINDS = {
+    'playwright': {
+        'label': 'Playwright',
+        'globs': ('*.test.ts', '*.spec.ts'),
+        'probe': lambda: _which('npx'),
+        'cmd': lambda f, root, env: [_which('npx'), 'cross-env', f'ENVIRONMENT={env}',
+                                     'playwright', 'test', f],
+    },
+    'k6': {
+        'label': 'k6 performance',
+        'globs': ('*.k6.js',),
+        'probe': lambda: _which('k6'),
+        'cmd': lambda f, root, env: [_which('k6'), 'run', f],
+    },
+    'zap': {
+        'label': 'OWASP ZAP scan',
+        'globs': ('*.zap.yaml',),
+        'probe': _zap_bin,
+        'cmd': lambda f, root, env: [_zap_bin(), '-cmd', '-autorun', str(Path(root) / f)],
+    },
+    'garak': {
+        'label': 'garak LLM scan',
+        'globs': ('*.garak.sh',),
+        # bash alone is not enough — the script needs garak itself.
+        'probe': lambda: _garak_bin() and _which('bash'),
+        'cmd': lambda f, root, env: [_which('bash'), f],
+        # The emitted script honours GARAK_BIN, which is exactly how it tells you
+        # to resolve an isolated install. Hand it the path we found.
+        'env': lambda: {'GARAK_BIN': _garak_bin() or ''},
+    },
+    'wdio': {
+        'label': 'Appium / WebdriverIO',
+        'globs': ('*.caps.ts',),
+        'probe': lambda: _which('npx'),
+        'cmd': lambda f, root, env: [_which('npx'), 'wdio', 'run', f],
+    },
+    'agentforce': {
+        'label': 'Agentforce test spec',
+        'globs': ('*.agentforce-test.yaml',),
+        'probe': lambda: _which('sf'),
+        'cmd': lambda f, root, env: [_which('sf'), 'agent', 'test', 'create',
+                                     '--spec', f, '--preview', '--api-name', 'TestHub_Preview'],
+    },
+}
+
+
+def kind_for(path: str) -> str | None:
+    """Which runner handles this asset? Most specific suffix wins — a
+    '.mobile.spec.ts' is Playwright-shaped but belongs to wdio via its caps file,
+    so order matters and the compound suffixes are checked first."""
+    name = Path(path).name
+    for kind, spec in ASSET_KINDS.items():
+        if kind == 'playwright':
+            continue
+        for g in spec['globs']:
+            if name.endswith(g.lstrip('*')):
+                return kind
+    for g in ASSET_KINDS['playwright']['globs']:
+        if name.endswith(g.lstrip('*')):
+            return 'playwright'
+    return None
+
+
+def runtime_status() -> dict:
+    """kind -> {label, available, hint}. Drives honest UI badges."""
+    hints = {
+        'k6': 'brew install k6',
+        'zap': 'brew install --cask zap, or run via Docker',
+        'garak': 'pipx install garak (pulls torch, ~1.5 GB)',
+        'wdio': 'npm i -D @wdio/cli, plus a booted device',
+        'agentforce': 'npm i -g @salesforce/cli and authenticate an org',
+        'playwright': 'install Node.js 18+',
+    }
+    out = {}
+    for kind, spec in ASSET_KINDS.items():
+        ok = bool(spec['probe']())
+        out[kind] = {'label': spec['label'], 'available': ok,
+                     'hint': '' if ok else hints.get(kind, '')}
+    return out
+
+
 # ───────────────────────── discovery ─────────────────────────
 
 def repo_root_from_spec(spec_path: str) -> Path:
@@ -57,27 +190,57 @@ def repo_root_from_spec(spec_path: str) -> Path:
 
 
 def list_assets(spec_path: str, request_path: str | None = None) -> dict:
-    """Walk the framework folders and return every asset's test + data files."""
+    """Walk the framework and return every RUNNABLE asset, of any engine.
+
+    Previously this globbed '*.test.ts' only, so k6 scripts, ZAP plans, garak
+    scans, Appium capability files and Agentforce specs were invisible in the
+    Studio even though the engines had just written them.
+    """
     root = repo_root_from_spec(spec_path)
     tests_dir = Path(spec_path)
-    out, assets = {'repoRoot': str(root), 'assets': []}, {}
+    assets: dict = {}
 
-    if tests_dir.is_dir():
-        for f in sorted(tests_dir.rglob('*.test.ts')):
-            asset = f.parent.name if f.parent != tests_dir else '(root)'
-            rel = f.relative_to(root).as_posix() if root in f.parents else f.as_posix()
-            assets.setdefault(asset, {'asset': asset, 'tests': [], 'data': []})
-            assets[asset]['tests'].append({'name': f.name, 'service': f.name.replace('.test.ts', ''),
-                                           'rel': rel, 'abs': str(f),
-                                           'mtime': int(f.stat().st_mtime)})
+    def add(f: Path, kind: str):
+        group = f.parent.name if f.parent != root else '(root)'
+        try:
+            rel = f.relative_to(root).as_posix()
+        except ValueError:
+            rel = f.as_posix()
+        entry = assets.setdefault(group, {'asset': group, 'tests': [], 'data': []})
+        entry['tests'].append({
+            'name': f.name,
+            'service': re.sub(r'\.(test|spec|k6|caps|garak)\..*$|\.(ts|js|sh|yaml)$', '', f.name),
+            'rel': rel, 'abs': str(f), 'kind': kind,
+            'kindLabel': ASSET_KINDS[kind]['label'],
+            'runnable': bool(ASSET_KINDS[kind]['probe']()),
+            'mtime': int(f.stat().st_mtime),
+        })
+
+    # Search the configured spec dir AND the engine output dirs at the repo root.
+    search_dirs = [tests_dir] + [root / d for d in
+                                 ('perf', 'security', 'mobile', 'agentforce', 'llmsec', 'ai-agentic')]
+    seen: set[str] = set()
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.rglob('*')):
+            if not f.is_file() or str(f) in seen:
+                continue
+            kind = kind_for(f.name)
+            if kind:
+                seen.add(str(f))
+                add(f, kind)
+
     if request_path and Path(request_path).is_dir():
         for f in sorted(Path(request_path).rglob('*.data.ts')):
-            asset = f.parent.name
-            assets.setdefault(asset, {'asset': asset, 'tests': [], 'data': []})
-            assets[asset]['data'].append({'name': f.name, 'abs': str(f),
+            group = f.parent.name
+            assets.setdefault(group, {'asset': group, 'tests': [], 'data': []})
+            assets[group]['data'].append({'name': f.name, 'abs': str(f),
                                           'mtime': int(f.stat().st_mtime)})
-    out['assets'] = sorted(assets.values(), key=lambda a: a['asset'])
-    return out
+
+    return {'repoRoot': str(root),
+            'runtimes': runtime_status(),
+            'assets': sorted(assets.values(), key=lambda a: a['asset'])}
 
 
 def read_file(abs_path: str, spec_path: str, request_path: str | None) -> str | None:
@@ -134,17 +297,25 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
     env_name = re.sub(r'[^A-Za-z0-9_-]', '', environment or 'dev').lower()
     rel = rel_test_path.replace('\\', '/')
 
-    npx = _resolve_npx()
     run_id = uuid.uuid4().hex[:12]
     q = queue.Queue()
+    npx = _resolve_npx()
 
-    if npx is None:
+    if npx is None and (kind_for(rel) or 'playwright') in ('playwright', 'wdio'):
         RUNS[run_id] = {'proc': None, 'queues': [], 'lock': threading.Lock(),
                         'lines': ['[runner] npx not found on PATH — install Node.js 18+'],
                         'done': True, 'exit': -1, 'report': None}
         return run_id
 
-    argv = [npx, 'cross-env', f'ENVIRONMENT={env_name}', 'playwright', 'test', rel]
+    kind = kind_for(rel) or 'playwright'
+    spec = ASSET_KINDS[kind]
+    if not spec['probe']():
+        RUNS[run_id] = {'proc': None, 'queues': [], 'lock': threading.Lock(),
+                        'lines': [f'[runner] {spec["label"]} runtime is not installed — '
+                                  f'cannot run {rel}'],
+                        'done': True, 'exit': -1, 'report': None}
+        return run_id
+    argv = spec['cmd'](rel, repo_root, env_name)
 
     q.put('$ ' + ' '.join(shlex.quote(a) for a in argv))   # display only
     q.put(f'  (cwd: {repo_root})')
@@ -153,6 +324,9 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
     child_env = dict(os.environ)
     child_env['FORCE_COLOR'] = '0'          # clean text for the CLI window
     child_env['CI'] = '1'                    # non-interactive playwright output
+    extra = ASSET_KINDS[kind].get('env')
+    if extra:
+        child_env.update({k: v for k, v in extra().items() if v})
 
     popen_kw = {}
     if os.name != 'nt':
