@@ -59,6 +59,22 @@ jobs:
         # Fails the job on any test failure (default non-zero exit propagates).
         run: npx cross-env ENVIRONMENT=dev playwright test
 
+      - name: Keep the Ortoni report as evidence
+        # Runs even when the suite fails — a failed run is precisely when
+        # someone needs the report, and Playwright/Ortoni write it either way.
+        # Without this the pipeline generates the evidence and discards it,
+        # which is an odd thing for a platform whose argument is that the work
+        # can be proven.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ortoni-report-${{ github.run_number }}
+          path: |
+            ortoni-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: warn
+
   studio-tests:
     name: Studio engine suite (offline)
     runs-on: ubuntu-latest
