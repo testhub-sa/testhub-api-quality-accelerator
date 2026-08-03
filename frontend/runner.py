@@ -124,11 +124,18 @@ ASSET_KINDS = {
         # to resolve an isolated install. Hand it the path we found.
         'env': lambda: {'GARAK_BIN': _garak_bin() or ''},
     },
-    'wdio': {
-        'label': 'Appium / WebdriverIO',
-        'globs': ('*.caps.ts',),
+    'mobilewright': {
+        'label': 'Mobilewright mobile',
+        # The workspace is identified by its config, not by the spec files —
+        # mobilewright runs a whole project, and the specs are plain *.test.ts
+        # which would otherwise be mistaken for Playwright.
+        'globs': ('mobilewright.config.ts',),
         'probe': lambda: _which('npx'),
-        'cmd': lambda f, root, env: [_which('npx'), 'wdio', 'run', f],
+        # Runs IN the generated workspace, which has its own node_modules: the
+        # accelerator cannot host it (@mobilewright/test bundles a conflicting
+        # @playwright/test). cwd is therefore the config's directory.
+        'cmd': lambda f, root, env: [_which('npx'), 'mobilewright', 'test'],
+        'cwd': lambda f, root: str((Path(root) / f).parent),
     },
     'agentforce': {
         'label': 'Agentforce test spec',
@@ -335,9 +342,11 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
         popen_kw['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
 
     try:
+        cwd_fn = ASSET_KINDS[kind].get('cwd')
+        run_cwd = cwd_fn(rel, repo_root) if cwd_fn else repo_root
         proc = subprocess.Popen(
             argv,
-            cwd=repo_root,
+            cwd=run_cwd,
             shell=False,                     # SEC-5 — never a shell
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

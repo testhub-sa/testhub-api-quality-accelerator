@@ -1,3 +1,15 @@
+# =============================================================================
+# RETIRED — superseded by mobile_mobilewright.py. Not registered.
+# =============================================================================
+# This emitted WebdriverIO + Appium. The team standardised on Mobilewright
+# (mobile-next/mobilewright, 323 stars, npm 0.0.52), which is Playwright-shaped,
+# needs no Appium server, and covers iOS + Android through one API — the same
+# idiom the Studio's UI engine already emits.
+#
+# Kept only so the Appium capability shape is recoverable if a client insists on
+# it. Do not extend. See mobile_mobilewright.py.
+# =============================================================================
+
 """
 TestHub Automation Studio — Mobile Test Automation engine (Appium).
 
