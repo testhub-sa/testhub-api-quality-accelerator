@@ -155,6 +155,50 @@ def test_no_secret_literals_in_generated_assets():
         assert marker not in out, f'possible secret literal in generated asset: {marker!r}'
 
 
+def test_unsupported_verbs_follow_the_endpoint_shape():
+    """PUT/PATCH against a COLLECTION is not a route; against a RESOURCE it is.
+
+    This shipped hard-coded to the resource answer. Against a collection
+    endpoint that put two rows in every generated suite which could never
+    pass — and the mirror case is worse, because asserting 404 on a route that
+    actually works is a test that passes while checking nothing.
+    """
+    from generator import _unsupported_verb_rows
+
+    collection = dict(_unsupported_verb_rows('/api/users'))
+    resource = dict(_unsupported_verb_rows('/api/users/2'))
+
+    assert collection['PUT'] == '404' and collection['PATCH'] == '404'
+    assert resource['PUT'] == '200' and resource['PATCH'] == '200'
+    # GET/DELETE/OPTIONS/HEAD do not depend on the distinction.
+    for verb in ('GET', 'DELETE', 'OPTIONS', 'HEAD'):
+        assert collection[verb] == resource[verb]
+
+
+@pytest.mark.parametrize('endpoint,is_resource', [
+    ('/api/users', False),
+    ('/api/users/2', True),
+    ('/api/users/{id}', True),
+    ('/api/users/:id', True),
+    ('/v1/orders/3f2504e0-4f89-11d3-9a0c-0305e82c3301', True),
+    ('/v1/orders', False),
+    ('/', False),
+    ('', False),
+])
+def test_endpoint_shape_detection(endpoint, is_resource):
+    from generator import _is_resource_endpoint
+    assert _is_resource_endpoint(endpoint) is is_resource
+
+
+def test_generated_assets_identify_themselves():
+    """The banner is what lets generate() recognise its own output. Without it
+    the overwrite guard treats every previously-generated file as hand-written
+    and refuses to reissue it, which breaks the ordinary regenerate loop."""
+    from generator import _banner
+    import engines.base as eb
+    assert eb.GENERATED_MARKER.lower() in _banner('clients', 'customer').lower()
+
+
 def test_lenient_json_parse_tolerates_sloppy_input():
     """Testers paste trailing commas and single quotes. That tolerance is
     load-bearing for the Studio's UX and must not regress."""

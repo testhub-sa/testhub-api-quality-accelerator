@@ -20,6 +20,11 @@ import re
 import time as _perf
 from pathlib import Path
 
+# One definition of "did we write this?", shared with the engine registry.
+# Two copies of that rule would drift, and the failure mode when they drift is
+# silent data loss on one path and spurious refusals on the other.
+import engines.base as engines_base
+
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
@@ -348,9 +353,8 @@ def build_matrix(cfg, fields, create_method):
     else:
         rows.append(row('Invalid JSON', pm='invalidJson', st='400'))               # malformed JSON → 400 (sheet)
     rows.append(row('Invalid Endpoint', ep='/invalid' + endpoint, st='404'))
-    # resource endpoint (/…/<id>) → Unsupported PUT/PATCH are 200.
-    for m, st in [('GET', '200'), ('PUT', '200'), ('PATCH', '200'),
-                  ('DELETE', '204'), ('OPTIONS', '204'), ('HEAD', '200')]:
+    # Derived from the endpoint shape, not assumed — see _is_resource_endpoint.
+    for m, st in _unsupported_verb_rows(endpoint):
         rows.append(row(f'Unsupported {m}', m=m, st=st))
     if fmt == 'xml':
         # usersXml: 3 Invalid Accept rows + Invalid Content Type (text/plain).
@@ -1444,6 +1448,69 @@ def build_matrix_binary(cfg, create_method, binary_path):
     return cols, rows
 
 
+def _is_resource_endpoint(endpoint: str) -> bool:
+    """True for /users/2 or /users/{id} (a single resource), False for /users.
+
+    This distinction decides what the "Unsupported <VERB>" rows must expect, and
+    it is REST's own convention, not a quirk of the bundled mock:
+
+        PUT/PATCH /users/2   -> updates that resource        -> 2xx
+        PUT/PATCH /users     -> no such route on a collection -> 404/405
+
+    It used to be hard-coded to the resource answer, with a comment saying so.
+    That is correct for the pinned demo endpoints and wrong for roughly half of
+    real ones: pointing the Studio at a collection endpoint shipped two rows
+    that could never pass, and — worse, because nobody investigates a green
+    run — pointing it at a resource endpoint while assuming a collection would
+    have asserted 404 against a route that works, and called that a pass.
+
+    Heuristic, deliberately conservative: the last segment identifies a
+    resource when it is numeric, a {placeholder}/:param, or a UUID. Anything
+    else reads as a collection, which is the commoner shape and the safer
+    default — a false 404 expectation fails loudly, where a false 200
+    expectation passes quietly.
+    """
+    tail = [s for s in str(endpoint or '').split('/') if s]
+    if not tail:
+        return False
+    last = tail[-1]
+    if last.isdigit():
+        return True
+    if (last.startswith('{') and last.endswith('}')) or last.startswith(':'):
+        return True
+    if re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}'
+                    r'-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', last):
+        return True
+    return False
+
+
+def _unsupported_verb_rows(endpoint: str) -> list[tuple[str, str]]:
+    """(verb, expected status) for the Unsupported rows, per endpoint shape."""
+    if _is_resource_endpoint(endpoint):
+        return [('GET', '200'), ('PUT', '200'), ('PATCH', '200'),
+                ('DELETE', '204'), ('OPTIONS', '204'), ('HEAD', '200')]
+    return [('GET', '200'), ('PUT', '404'), ('PATCH', '404'),
+            ('DELETE', '204'), ('OPTIONS', '204'), ('HEAD', '200')]
+
+
+def _banner(asset: str, service: str) -> str:
+    """Header prepended to every generated .ts asset.
+
+    Serves two purposes, and the second is load-bearing:
+
+    1. It tells a human reading the file that edits here are not durable.
+    2. It is how generate() recognises its OWN previous output. The overwrite
+       guard refuses to clobber anything lacking this marker, so without the
+       banner every regenerate would be blocked as if a human had written the
+       file. The API path had no header at all until the guard went in.
+
+    Kept deliberately short — it sits above the imports in a file testers read.
+    """
+    return (f'/** {engines_base.GENERATED_MARKER} Automation Studio — '
+            f'{asset} · {service}.\n'
+            f' *  Regenerating replaces this file. Put durable edits elsewhere. */\n')
+
+
 def generate(payload: dict) -> dict:
     """
     payload: everything the frontend sends — form fields + paths.
@@ -1610,10 +1677,32 @@ def generate(payload: dict) -> dict:
         # missing-required-field (400) validation for json/xml/urlencoded.
         'requiredFields': payload.get('mandatoryFields') or [k for k, _ in fields],
         'mft': mft_cfg,
+        'overwrite': payload.get('overwrite'),      # explicit human override
     }
 
     written = []
     timings = {}                                        # per-asset generation time (seconds)
+
+    # ── overwrite guard ───────────────────────────────────────────────────
+    # The API path deliberately stayed byte-for-byte identical while the
+    # accelerator was in pilot. This is a considered exception: without it,
+    # regenerating destroyed hand-edited specs silently and still reported
+    # success, and the API engine is the MOST used, so it is where the loss
+    # actually happens. Checked before anything is written, so a refusal
+    # leaves the tree untouched.
+    #
+    # The .ts assets are the ones humans edit. The .xlsx matrix is data the
+    # Studio owns outright and is intentionally not guarded — treating it as
+    # precious would block every ordinary regenerate.
+    WouldClobber, _is_ours = engines_base.WouldClobber, engines_base._is_ours
+
+    _data_file = (p_req / asset) / f'{service}.data.ts'
+    _test_file = (p_test / asset) / f'{service}.test.ts'
+    if not cfg.get('overwrite'):
+        _clobber = [str(f) for f in (_data_file, _test_file)
+                    if f.exists() and f.is_file() and not _is_ours(f)]
+        if _clobber:
+            raise WouldClobber(sorted(_clobber))
 
     # 1 — request payload builder  <request>/<asset>/<service>.data.ts
     _t = _perf.perf_counter()
@@ -1621,17 +1710,18 @@ def generate(payload: dict) -> dict:
     data_dir.mkdir(parents=True, exist_ok=True)         # reuse, never duplicate
     data_file = data_dir / f'{service}.data.ts'
     if fmt == 'binary':
-        data_file.write_text(render_data_ts_binary(cfg, create_method, binary_ct), encoding='utf-8')
+        _body = render_data_ts_binary(cfg, create_method, binary_ct)
     elif fmt == 'mft':
-        data_file.write_text(render_data_ts_mft(cfg, create_method), encoding='utf-8')
+        _body = render_data_ts_mft(cfg, create_method)
     elif fmt == 'xml' and fields:
-        data_file.write_text(render_data_ts_xml(cfg, fields, create_method, xml_root), encoding='utf-8')
+        _body = render_data_ts_xml(cfg, fields, create_method, xml_root)
     elif fmt == 'form' and form_entries:
-        data_file.write_text(render_data_ts_formdata(cfg, form_entries, create_method), encoding='utf-8')
+        _body = render_data_ts_formdata(cfg, form_entries, create_method)
     elif fmt in form_formats and fields:
-        data_file.write_text(render_data_ts_form(cfg, fields, form_files, create_method, multipart), encoding='utf-8')
+        _body = render_data_ts_form(cfg, fields, form_files, create_method, multipart)
     else:
-        data_file.write_text(render_data_ts(cfg, fields, create_method), encoding='utf-8')
+        _body = render_data_ts(cfg, fields, create_method)
+    data_file.write_text(_banner(asset, service) + _body, encoding='utf-8')
     written.append(str(data_file))
     timings[str(data_file)] = round(_perf.perf_counter() - _t, 3)
 
@@ -1641,7 +1731,8 @@ def generate(payload: dict) -> dict:
     test_dir.mkdir(parents=True, exist_ok=True)
     test_file = test_dir / f'{service}.test.ts'
     test_file.write_text(
-        render_test_ts(cfg, asset, service, f'{asset}.xlsx', bool(fields) or bool(form_entries) or fmt in ('binary', 'mft'), bool(params)),
+        _banner(asset, service)
+        + render_test_ts(cfg, asset, service, f'{asset}.xlsx', bool(fields) or bool(form_entries) or fmt in ('binary', 'mft'), bool(params)),
         encoding='utf-8')
     written.append(str(test_file))
     timings[str(test_file)] = round(_perf.perf_counter() - _t, 3)

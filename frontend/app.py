@@ -166,7 +166,13 @@ def generate_assets():
                 (p if p.is_absolute() else Path(REPO_ROOT) / p): c
                 for p, c in bundle.files.items()
             }
-            files = engines.write(bundle)
+            files = engines.write(bundle, overwrite=bool(data.get('overwrite')))
+        except engines.WouldClobber as e:
+            # 409, not 400: the request is well-formed, the tree is not in a
+            # state where it can be honoured. The client can retry the exact
+            # same body with overwrite:true once a human has decided.
+            return jsonify({'ok': False, 'error': str(e),
+                            'wouldClobber': e.paths}), 409
         except ValueError as e:
             return jsonify({'ok': False, 'error': str(e)}), 400
         except PermissionError as e:
@@ -178,6 +184,10 @@ def generate_assets():
 
     try:
         result = generate(data)
+    except engines.WouldClobber as e:
+        # Same contract as the engine branch above — see the comment there.
+        return jsonify({'ok': False, 'error': str(e),
+                        'wouldClobber': e.paths}), 409
     except PermissionError as e:
         return jsonify({'ok': False, 'error': f'Cannot write to path: {e}'}), 500
     except Exception as e:
