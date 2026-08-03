@@ -10,6 +10,13 @@ Command executed (exactly as specified, placeholders filled from the UI):
 run from the framework repo root (derived from the configured Test Script path).
 """
 
+from __future__ import annotations   # keep signatures un-evaluated.
+# Without this, `X | None` in a signature is evaluated at def time and the
+# module simply will not import below Python 3.10 — the Studio would fail to
+# start, not degrade. Costs nothing and removes a version constraint nobody
+# chose. Note the docs still say 3.10+: that is the version actually tested,
+# and this import alone is not evidence 3.9 works end to end.
+
 import json
 import os
 import re

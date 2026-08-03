@@ -12,6 +12,13 @@ Endpoints
   POST /api/generate     writes the four assets into the configured paths
 """
 
+from __future__ import annotations   # keep signatures un-evaluated.
+# Without this, `X | None` in a signature is evaluated at def time and the
+# module simply will not import below Python 3.10 — the Studio would fail to
+# start, not degrade. Costs nothing and removes a version constraint nobody
+# chose. Note the docs still say 3.10+: that is the version actually tested,
+# and this import alone is not evidence 3.9 works end to end.
+
 import sys
 sys.dont_write_bytecode = True          # never emit __pycache__ / .pyc
 

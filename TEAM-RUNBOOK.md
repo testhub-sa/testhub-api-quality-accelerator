@@ -40,6 +40,14 @@ eight.** Running what they generate is a separate question — that is section 2
 
 ---
 
+**Python 3.10+.** Tested on 3.14. Below 3.10 the Studio does not start at all —
+it fails to import, rather than degrading. Older docs said 3.9+; that was wrong.
+
+**Regenerating will not eat your edits.** If you hand-edit a generated spec and
+regenerate, the Studio returns 409 and lists the files it refused to touch,
+rather than silently replacing them. Files it wrote itself are reissued without
+fuss. If you really do want them replaced, send `overwrite: true`.
+
 ## 2. What you can run, and what you need to install
 
 This is the honest split, and it is the part worth understanding before you demo
@@ -110,6 +118,16 @@ iPhone, and producing profile `YF66ZQQGU9.com.potstrategy.signtest.probe` — no
 So: free tier signs your own apps on your own device fine; it cannot sign somebody
 else's test runner. Simulator testing is fully proven. Real-device works when the
 client supplies a wildcard provisioning profile, which is normal for mobile CI.
+
+**The Paths dialog only steers some engines.** It offers four fields — Request
+Payload, Test Script, Test Data (Excel), Response — which are the API
+accelerator's outputs, and it is shown on every engine. "Test Script" also
+steers the UI and AI engines. The Mobile, Performance, Security, LLM Security,
+Agentforce and Salesforce engines read different keys and always write to their
+own defaults under the repo root (`mobile/`, `perf/`, `security/`, `llmsec/`,
+`agentforce/`, `tests/salesforce/`, `src/testdata/yaml/`). Changing the dialog
+does not move them. Nothing is lost — the files are exactly where those engines
+document them — but do not expect the dialog to relocate them.
 
 **Mobile is Mobilewright, not Appium.** Appium is retired. Anything in `docs/` or
 `SESSION-HANDOFF.md` that says otherwise is a historical record. There is no Appium

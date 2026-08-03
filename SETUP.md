@@ -4,7 +4,7 @@ Stand the framework and the Automation Studio up on a clean machine.
 
 ## 1. Prerequisites
 - Node.js 18+ and npm
-- Python 3.9+ (for the Studio)
+- Python 3.10+ (for the Studio; tested on 3.14)
 - Git
 
 ## 2. Clean checkout (avoid duplicate-folder drift)
