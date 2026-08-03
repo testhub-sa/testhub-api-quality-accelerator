@@ -78,7 +78,14 @@ section.card.collapsed .card-title{margin-bottom:0}
 #paths-modal .pm-head{display:flex;align-items:center;padding:15px 18px;border-bottom:1px solid var(--border)}
 #paths-modal label{display:block;margin-bottom:14px}
 #paths-modal input{font-family:'IBM Plex Mono',monospace;font-size:12.5px}
-.badge{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:700}
+/* Sized to its content, with a floor. This was a fixed 40x40 box with
+   justify-content:center and no overflow rule, which is right for the file
+   tags it was built for (TS, XLS, YML, '{ }' — all <=3 chars) and wrong for
+   the scenario kinds that were added later: 'positive', 'negative' and
+   'threshold' are 8-9 monospace characters, so the text spilled out of the
+   box on BOTH sides and collided with the scenario title next to it.
+   min-width keeps the short tags square; the rest now hug their text. */
+.badge{min-width:40px;height:40px;padding:0 9px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:700;white-space:nowrap;box-sizing:border-box}
 </style>
 </head>
 <body>

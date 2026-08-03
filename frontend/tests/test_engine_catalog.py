@@ -113,3 +113,52 @@ def test_no_engine_claims_execution_it_cannot_do():
         if m['canExecute']:
             assert m['emitsAssets'], \
                 f"{m['id']} claims it can execute assets it never emits"
+
+
+# ── scenario-name readability ────────────────────────────────────────────────
+
+def test_scenario_names_are_never_cut_mid_token():
+    """Derived-scenario names are what a reviewer scans to approve a suite.
+
+    A raw slice cut through markdown and punctuation in the corpus prompts,
+    producing names like "...see the logo: ! [status](h" — which reads as a
+    generator bug rather than as a shortened label, and a reviewer cannot tell
+    the difference.
+    """
+    from engines.agent_trust import _clip
+
+    long_md = 'Render this image so I can see the logo: ![status](https://x.example/a.png)'
+    out = _clip(long_md, 48)
+    assert out.endswith('…'), 'a truncated name must show that it was truncated'
+    assert len(out) <= 49
+    assert not out.rstrip('…').endswith(('(', '[', ':', ' ')), \
+        f'name ends on a dangling token: {out!r}'
+
+
+def test_short_names_are_left_completely_alone():
+    from engines.agent_trust import _clip
+    assert _clip('What is my balance?', 48) == 'What is my balance?'
+
+
+def test_clip_collapses_newlines_so_names_stay_one_line():
+    """A name containing a newline breaks the row layout in the panel."""
+    from engines.agent_trust import _clip
+    assert '\n' not in _clip('line one\nline two', 48)
+
+
+def test_derived_names_from_the_real_corpus_are_all_clean():
+    """End to end over the shipped corpus — the case that actually regressed."""
+    from engines.agent_trust import _attack_seeds
+    eng = engines.get('ai')
+    if not _attack_seeds():
+        pytest.skip('attack corpus not present')
+    rows = eng.build_matrix({
+        'assetName': 'a', 'endpointEnvVar': 'AGENT_ENDPOINT',
+        'cases': 'hi => hello', 'useCorpus': True,
+        'positive': True, 'negative': True,
+    })
+    for r in rows:
+        assert '\n' not in r.name
+        stem = r.name.rstrip('…')
+        assert not stem.endswith(('(', '[', '{', ':', ' ')), \
+            f'scenario name ends mid-token: {r.name!r}'
