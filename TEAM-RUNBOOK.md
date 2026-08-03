@@ -90,10 +90,26 @@ installs an XCUITest runner and waits for WebDriverAgent — measured at 23.5s o
 virgin simulator. The engine floors the iOS timeout at 180s so this cannot look like a
 test failure. Do not "helpfully" lower it.
 
-**Real iOS devices need a provisioning profile you supply.** `mobilecli` re-signs the
-test runner but never rewrites its bundle ID, so the profile must be a **wildcard**
-(`TEAMID.*`). This is normal for mobile CI — the client provides the profile. Simulator
-testing is fully proven; real-device is not, and we have not run it.
+**Real iOS devices need a PAID Apple Developer Program membership.** Not a
+preference — measured. `mobilecli` re-signs the devicekit test runner but never
+rewrites its bundle ID, so your provisioning profile must cover
+`com.mobilenext.devicekit-iosUITests.xctrunner`. Attempting to register that App ID
+under a free Personal Team returns:
+
+> Failed Registering Bundle Identifier: The app identifier
+> "com.mobilenext.devicekit-iosUITests.xctrunner" cannot be registered to your
+> development team because it is not available.
+
+mobile-next owns it. The only way around it is a **wildcard** App ID (`TEAMID.*`),
+which is created in the Certificates, Identifiers & Profiles portal — paid membership
+only. We confirmed the limitation is exactly this and nothing else: the same build with
+a bundle ID we own succeeded on the free tier, issuing a certificate, registering the
+iPhone, and producing profile `YF66ZQQGU9.com.potstrategy.signtest.probe` — note
+**explicit**, never wildcard. That is what a free Personal Team gives you.
+
+So: free tier signs your own apps on your own device fine; it cannot sign somebody
+else's test runner. Simulator testing is fully proven. Real-device works when the
+client supplies a wildcard provisioning profile, which is normal for mobile CI.
 
 **Mobile is Mobilewright, not Appium.** Appium is retired. Anything in `docs/` or
 `SESSION-HANDOFF.md` that says otherwise is a historical record. There is no Appium
