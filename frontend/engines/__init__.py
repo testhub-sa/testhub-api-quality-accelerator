@@ -13,7 +13,7 @@ from .base import (Assets, Row, WouldClobber, catalog, field, get, register,  # 
 # machine cannot actually deliver.
 from . import ui_playwright    # noqa: F401,E402
 from . import salesforce       # noqa: F401,E402
-from . import mobile_mobilewright  # noqa: F401,E402  (replaces mobile_appium)
+from . import mobile_mobilewright  # noqa: F401,E402
 from . import perf_k6          # noqa: F401,E402
 from . import security_zap     # noqa: F401,E402
 from . import security_garak  # noqa: F401,E402
