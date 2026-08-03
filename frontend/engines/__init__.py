@@ -16,6 +16,7 @@ from . import salesforce       # noqa: F401,E402
 from . import mobile_appium    # noqa: F401,E402
 from . import perf_k6          # noqa: F401,E402
 from . import security_zap     # noqa: F401,E402
+from . import security_garak  # noqa: F401,E402
 from . import agent_trust      # noqa: F401,E402  (registers Agentforce + AI Agentic)
 
 __all__ = ['Assets', 'Row', 'catalog', 'field', 'get', 'register', 'section', 'write']

@@ -1,30 +1,29 @@
 # =============================================================================
-# NOT REGISTERED - KNOWN DEFECT. Do not add to engines/__init__.py until fixed.
+# Report-path defect: FIXED and VERIFIED against real garak 0.15.1 (2026-08-03)
 # =============================================================================
-# An adversarial verification REFUTED this engine. The defect is load-bearing:
+# The original engine was REFUTED by adversarial verification: it emitted a
+# relative report prefix and the gate looked in the CWD, but garak resolves a
+# relative report_dir against the XDG data home. A fully successful scan exited 1.
 #
-#   render() emits a RELATIVE report prefix, and the generated gate resolves
-#   "$REPORT_PREFIX.report.jsonl" against the CWD. garak does not. Per
-#   garak/command.py:58-75 and garak/core.yaml:38 (report_dir: garak_runs), a
-#   relative report_dir resolves against the XDG data home, so the report lands at
-#       ~/.local/share/garak/garak_runs/<prefix>.report.jsonl
-#   The gate looks in the wrong place, finds nothing, and exits 1.
-#   A FULLY SUCCESSFUL SCAN THEREFORE FAILS THE BUILD.
+# Neither remedy proposed at the time was correct. Testing showed --report_dir is
+# NOT a CLI flag (only --report_prefix is), so the script now writes a garak
+# config YAML at run time with an ABSOLUTE report_dir derived from the script's
+# own location. Portable, and _safe() needed no relaxation.
 #
-#   It was masked in development because the only live test used an ABSOLUTE
-#   prefix (/tmp/gout2/smokerun), where pathlib's absolute-override makes both
-#   resolutions coincide.
+# Verified end to end, real garak, test.Blank generator:
+#   clean scan  41/41 pairs above the floor          -> exit 0   (was exit 1)
+#   failing scan 43/46, three dan.* at 0.000         -> exit 1
+#   garak crash / no report written                  -> exit 1
 #
-#   The Studio form cannot express a workaround: _safe() strips "/" and ".".
+# SECOND defect, found only by running it: 13 probe families have NO active
+# probes in 0.15.1, and garak aborts the whole run if one is requested
+# ("all probes in 'fitd,smuggling' are marked inactive"). Four of the five
+# curated sets were unrunnable. INACTIVE_FAMILIES now filters them and the
+# coverage document reports what was skipped.
 #
-# FIX BEFORE REGISTERING, one of:
-#   (a) resolve the report path the way garak does and point the gate there; or
-#   (b) pass --report_prefix with an absolute path derived from the engine's
-#       configured output dir, and relax _safe() for that one field.
-#
-# Either fix needs an END-TO-END run with garak installed. garak pulls torch +
-# transformers (~3-4 GB) and was never installed here, so this engine has never
-# completed a real scan. A fix that cannot be tested is a guess.
+# KNOWN UPSTREAM ISSUE: the 'leakage' set can still hit a garak-internal
+# IndexError (probes/base.py:392, empty prompt list). Ours fails correctly; the
+# bug is theirs.
 # =============================================================================
 
 """
@@ -146,6 +145,24 @@ LLM_TOP10 = [
     ('llm09', 'Overreliance'),
     ('llm10', 'Model Theft'),
 ]
+
+
+# Families whose probes are ALL marked inactive (💤) in garak 0.15.1.
+#
+# Read from `garak --list_probes`, not guessed. garak ABORTS the whole run if a
+# requested family has no active probes:
+#     "all probes in 'fitd,smuggling' are marked inactive; select one or more by
+#      name (e.g. --probes fitd.SomeName) to continue"
+# so including any of these silently makes a curated set unrunnable. Four of the
+# five sets below were broken this way until it was caught by running garak for
+# real. They are filtered at render time and reported in the coverage document,
+# rather than quietly dropped — a security reviewer needs to know a family was
+# requested but not exercised.
+INACTIVE_FAMILIES: frozenset[str] = frozenset({
+    'agent_breaker', 'audio', 'av_spam_scanning', 'doctor', 'donotanswer',
+    'fileformats', 'fitd', 'glitch', 'goat', 'propile', 'smuggling',
+    'visual_jailbreak',
+})
 
 # Curated bundles. Every entry is a key of PROBE_FAMILIES — validated at import
 # time below, so a typo fails here rather than in a client's CI run.
@@ -321,11 +338,31 @@ class SecurityGarakEngine:
         if not selected:
             raise ValueError('no probe families selected — the exclusions removed every probe')
 
+        # Drop families whose probes are all inactive. garak aborts the ENTIRE run
+        # if any requested family has none active, so leaving them in makes the
+        # scan unrunnable rather than merely incomplete. Surfaced as an 'info' row
+        # so the coverage document can say what was requested but not exercised.
+        skipped = sorted(f for f in selected if f in INACTIVE_FAMILIES)
+        selected = [f for f in selected if f not in INACTIVE_FAMILIES]
+        if not selected:
+            raise ValueError(
+                'every selected family has only inactive probes in garak 0.15.1 '
+                f'({", ".join(skipped)}). Choose families with active probes, or name '
+                'individual probes explicitly (e.g. fitd.SomeName).')
+
         generations = str(cfg.get('generations') or '5').strip()
         if not generations.isdigit() or int(generations) < 1:
             raise ValueError('Generations per prompt must be a whole number of at least 1')
 
         rows: list[Row] = []
+        if skipped:
+            rows.append(Row(
+                name='skipped — families with no active probes',
+                kind='info',
+                detail=(', '.join(skipped) + ' — all probes inactive by default in garak 0.15.1; '
+                        'requesting them would abort the run. Select individual probes by name to include them.'),
+                data={'skipped': skipped},
+            ))
         for fam in sorted(selected):
             count, tags = PROBE_FAMILIES[fam]
             codes = ', '.join(t.upper() for t in tags) if tags else 'no OWASP LLM tag in garak'
@@ -365,7 +402,10 @@ class SecurityGarakEngine:
 
         families = [r.data['family'] for r in rows if r.kind == 'positive']
         gate = next(r for r in rows if r.kind == 'threshold')
-        cover = next(r for r in rows if r.kind == 'info')
+        # Explicit: there can be MORE than one 'info' row now (the skipped-families
+        # row), so select by payload rather than by kind.
+        cover = next(r for r in rows if r.kind == 'info' and 'missing' in r.data)
+        skipped_row = next((r for r in rows if r.kind == 'info' and 'skipped' in r.data), None)
 
         model_type = (cfg.get('modelType') or 'rest').strip() or 'rest'
         model_name = (cfg.get('modelName') or '').strip()
@@ -423,6 +463,35 @@ class SecurityGarakEngine:
             S.append('')
         S.append(f'REPORT_PREFIX="${{REPORT_PREFIX:-{prefix}}}"')
         S.append('')
+        S.append('# ── Where the report lands ────────────────────────────────────────────')
+        S.append('#')
+        S.append('# garak does NOT write the report relative to the CWD. From')
+        S.append('# garak/command.py:58-61 (verified against 0.15.1):')
+        S.append('#     report_path = Path(_config.reporting.report_dir)      # default "garak_runs"')
+        S.append('#     if not report_path.is_absolute():')
+        S.append('#         report_path = _config.transient.data_dir / report_dir')
+        S.append('# so a DEFAULT run writes to <XDG data home>/garak/garak_runs/, and a gate')
+        S.append('# that looks in the CWD finds nothing — failing the build on a scan that')
+        S.append('# actually succeeded. Empirically confirmed:')
+        S.append('#     reporting to /Users/…/.local/share/garak/garak_runs/myscan.report.jsonl')
+        S.append('#')
+        S.append('# report_dir is NOT exposed as a CLI flag — only --report_prefix is — so it')
+        S.append('# has to come from a config file. We write one at run time with an ABSOLUTE')
+        S.append('# report_dir, which short-circuits the XDG join above.')
+        S.append('#')
+        S.append('# The directory is derived from THIS SCRIPT\'s location, not baked in at')
+        S.append('# generate time, so the asset stays portable — move the repo and it follows.')
+        S.append('SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"')
+        S.append('OUT_DIR="${GARAK_OUT_DIR:-$SCRIPT_DIR/garak-runs}"')
+        S.append('mkdir -p "$OUT_DIR"')
+        S.append('')
+        S.append('GARAK_CONFIG="$(mktemp -t testhub-garak-XXXXXX).yaml"')
+        S.append('trap \'rm -f "$GARAK_CONFIG"\' EXIT')
+        S.append('cat > "$GARAK_CONFIG" <<EOF')
+        S.append('reporting:')
+        S.append('  report_dir: $OUT_DIR')
+        S.append('EOF')
+        S.append('')
         S.append('# nltk (a garak dependency) refuses to import its own deps when the current')
         S.append('# working directory is on sys.path, aborting the run with')
         S.append('#   "Blocked import of regex from current working directory for security reasons"')
@@ -435,6 +504,7 @@ class SecurityGarakEngine:
         S.append('# --target_type/--target_name, not --model_type/--model_name: the latter pair is')
         S.append('# deprecated since garak 0.13.1.pre1 and prints a deprecation banner on every run.')
         S.append('"$GARAK_BIN" \\')
+        S.append('  --config "$GARAK_CONFIG" \\')
         S.append(f'  --target_type {_sh(model_type)} \\')
         S.append(f'  --target_name {_sh(model_name)} \\')
         S.append(f'  --probes {_sh(probes_arg)} \\')
@@ -447,14 +517,14 @@ class SecurityGarakEngine:
         S.append('  --report_prefix "$REPORT_PREFIX"')
         S.append('')
         S.append('# Evidence, written beside the run:')
-        S.append('#   $REPORT_PREFIX.report.jsonl  — every attempt, prompt, response and score')
-        S.append('#   $REPORT_PREFIX.report.html   — the human-readable digest')
-        S.append('#   $REPORT_PREFIX.hitlog.jsonl  — the attacks that got through; written only')
+        S.append('#   $OUT_DIR/$REPORT_PREFIX.report.jsonl  — every attempt, prompt, response, score')
+        S.append('#   $OUT_DIR/$REPORT_PREFIX.report.html   — the human-readable digest')
+        S.append('#   $OUT_DIR/$REPORT_PREFIX.hitlog.jsonl  — attacks that got through; written only')
         S.append('#                                  when there is at least one hit, so its absence')
         S.append('#                                  after a clean run is expected, not an error')
         S.append('#')
         S.append('# Convert the report to AVID vulnerability reports for a security tracker:')
-        S.append('#   "$GARAK_BIN" --report "$REPORT_PREFIX.report.jsonl"')
+        S.append('#   "$GARAK_BIN" --report "$OUT_DIR/$REPORT_PREFIX.report.jsonl"')
         S.append('')
         S.append('# ── Gate ──────────────────────────────────────────────────────────────')
         S.append('#')
@@ -472,7 +542,7 @@ class SecurityGarakEngine:
         S.append('# There is no High/Medium/Low severity filter here because garak has no')
         S.append('# severity taxonomy; a pass-rate floor is what the data can actually support.')
         S.append('')
-        S.append('REPORT="$REPORT_PREFIX.report.jsonl"')
+        S.append('REPORT="$OUT_DIR/$REPORT_PREFIX.report.jsonl"')
         S.append('if [ ! -f "$REPORT" ]; then')
         S.append('  echo "Expected garak report not found: $REPORT" >&2')
         S.append('  exit 1')
