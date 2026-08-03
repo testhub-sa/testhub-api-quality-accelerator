@@ -143,7 +143,8 @@ class MobileWrightEngine:
                       hint='Android package name or iOS bundle id. The app must already be installed on the device.'),
                 field('deviceName', 'Device name pattern', default='Pixel',
                       hint='Matched as a regex against connected devices, e.g. Pixel or iPhone.'),
-                field('timeoutMs', 'Timeout (ms)', default='30000'),
+                field('timeoutMs', 'Timeout (ms)', default='30000',
+                      hint='iOS is raised to a 180000ms floor — see IOS_TIMEOUT_FLOOR_MS.'),
             ]),
             section('Steps', [
                 field('steps', 'Journey steps', 'steps', width='full', options=sorted(ACTIONS)),
@@ -197,7 +198,7 @@ class MobileWrightEngine:
         platform = (cfg.get('platform') or 'android').lower()
         bundle = (cfg.get('bundleId') or '').strip()
         device = (cfg.get('deviceName') or ('iPhone' if platform == 'ios' else 'Pixel')).strip()
-        timeout = str(cfg.get('timeoutMs') or '30000').strip()
+        timeout = self._timeout_ms(cfg.get('timeoutMs'), platform)
         expect_text = cfg.get('expectText') or ''
 
         assets = Assets(rows=len(rows), sheet=f'{asset}Mobile')
@@ -208,6 +209,44 @@ class MobileWrightEngine:
                    self._spec(asset, service, bundle, expect_text, rows))
         assets.add(out / 'README.md', self._readme(asset, service, bundle, platform))
         return assets
+
+    # A cold iOS run does work no Android run does: download the devicekit
+    # agent from GitHub, install an XCUITest runner onto the simulator, and
+    # wait for WebDriverAgent to answer. All of that lands inside the FIRST
+    # test's timeout budget, so a too-small budget fails a test that is
+    # perfectly correct — and fails it with "Test timeout of 30000ms exceeded
+    # while setting up device", which reads like a broken test.
+    #
+    # Measured, Xcode 26.6 / iOS 26.0 / this machine:
+    #   - 30s budget, iPhone 17 Pro   -> FAILED in device setup
+    #   - 180s budget, same spec warm -> passed in 5.7s
+    #   - 180s budget, virgin iPhone 16e, agent cache cleared
+    #     (i.e. a client's true first run) -> passed, 23.5s of which the
+    #     GitHub download was 2.8s and the runner install 7s
+    #
+    # 23.5s is UNDER 30s, so the default is not always wrong — it is
+    # MARGINAL, which is worse. That measurement is on a fast machine and a
+    # fast link; the 2.8s download alone is unbounded on a client network,
+    # and a 30s budget was in fact observed failing. A floor removes a class
+    # of first-run failure that would otherwise be blamed on the test.
+    #
+    # Floor iOS rather than raise the shared default: Android does none of
+    # this setup and gains nothing from a 180s budget except slower feedback
+    # when a locator is genuinely wrong.
+    #
+    # KNOWN LIMITATION: on the iOS 26.5 runtime, devicekit 0.0.23's
+    # WebDriverAgent never became ready at all ("timed out waiting for
+    # WebDriverAgent"), at any budget. That is a runtime/agent incompatibility
+    # and no timeout can fix it — use an iOS 26.0 simulator.
+    IOS_TIMEOUT_FLOOR_MS = 180_000
+
+    @classmethod
+    def _timeout_ms(cls, requested, platform: str) -> str:
+        raw = str(requested or '30000').strip()
+        ms = int(raw) if raw.isdigit() else 30_000
+        if str(platform).lower() == 'ios':
+            ms = max(ms, cls.IOS_TIMEOUT_FLOOR_MS)
+        return str(ms)
 
     def _config(self, platform, bundle, device, timeout) -> str:
         return '\n'.join([
