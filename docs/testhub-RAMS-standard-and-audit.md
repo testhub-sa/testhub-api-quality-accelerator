@@ -18,8 +18,18 @@
 > API calls and zero console errors. Path traversal variants (`../../../../etc/hosts`,
 > `/etc/hosts`, `....//....//etc/hosts`) all blocked.
 >
-> **Still open:** AVL-1 (port/instance reuse), REL-2 (unbounded `RUNS`), REL-3 (single-consumer
-> stream), REL-4 (no run timeout), MNT-1/2 (generator duplication, no generator tests).
+> ### Second pass — 2026-08-03: reliability + the generator-test gap closed
+>
+> | ID | Fix | Verified by |
+> |---|---|---|
+> | REL-2 | `MAX_RETAINED_RUNS=20`, completed runs evicted oldest-first | 26 runs → 20 retained |
+> | REL-3 | per-consumer queues + replay buffer | two concurrent consumers each got 24 lines; late subscriber replayed all 24 |
+> | REL-4 | `RUN_TIMEOUT_S=1800`, kills the process tree on breach | ceiling enforced in `pump()` |
+> | AVL-1 | probes all candidate ports and verifies the response is a Studio before reuse; refuses to start a second instance | `_find_running_studio()` |
+> | MNT-2 | **11 generator tests** — determinism, structure, no invented status codes, no secret literals | `pytest frontend/tests` 11 passed |
+>
+> **Still open:** AVL-2 (Flask dev server — a stated decision for a single-user local
+> tool), MNT-1 (`generator.py` duplication across six body formats).
 
 
 
@@ -115,21 +125,21 @@ no shell.
 `npx` → `playwright` → worker tree. Windows gets `taskkill /F /T` (correct, kills the tree); POSIX does not.
 Fix: `start_new_session=True` plus `os.killpg`.
 
-### 🟠 REL-2 — `RUNS` grows without bound
+### 🟠 REL-2 — [FIXED 2026-08-03] `RUNS` grows without bound
 
 `runner.py:26`. Every run is retained forever — process handle, queue, captured output. A long Studio
 session leaks memory steadily. Needs eviction on completion plus a cap.
 
-### 🟠 REL-3 — Single-consumer stream
+### 🟠 REL-3 — [FIXED 2026-08-03] Single-consumer stream
 
 `runner.py:136-152` consumes from a `queue.Queue`. Two browser tabs streaming the same run will each steal
 half the lines. Reconnecting mid-run loses everything already drained.
 
-### 🟡 REL-4 — No run timeout
+### 🟡 REL-4 — [FIXED 2026-08-03] No run timeout
 
 A hung Playwright run occupies its thread and slot indefinitely. There is no ceiling.
 
-### 🟡 AVL-1 — Port discovery undermines instance reuse
+### 🟡 AVL-1 — [FIXED 2026-08-03] Port discovery undermines instance reuse
 
 `_already_running()` only ever probes 5000, but `_free_port()` may bind 5050, 8000 or a random port. Start
 the Studio twice and you silently get two instances on different ports editing the same `draft.json`.
@@ -162,7 +172,7 @@ it is how a 1,674-line file becomes a 10,000-line one nobody will touch.
 engine as a module implementing it. This is a contained refactor now and an intractable one after seven
 engines exist.
 
-### 🟠 MNT-2 — The generator has no tests
+### 🟠 MNT-2 — [FIXED 2026-08-03] The generator has no tests
 
 The 132 passing tests validate the *TypeScript framework*. `generator.py` — the component that writes every
 asset the platform produces — has **zero** unit tests. The demo script exercises it end-to-end, which

@@ -19,12 +19,27 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07')
 
-RUNS = {}          # run_id -> {'proc', 'queue', 'done', 'exit'}
+RUNS = {}          # run_id -> {'proc', 'queues', 'done', 'exit', 'lines', 'report'}
+
+# REL-2: RUNS grew forever — every process handle, queue and captured line was
+# retained for the life of the Studio. Completed runs are evicted oldest-first
+# once the cap is reached, so a long session cannot leak indefinitely.
+MAX_RETAINED_RUNS = 20
+
+# REL-4: a hung Playwright run used to occupy its slot forever. Hard ceiling.
+RUN_TIMEOUT_S = int(os.environ.get('TESTHUB_RUN_TIMEOUT_S', '1800'))
+
+
+def _evict_finished_runs() -> None:
+    finished = [rid for rid, r in RUNS.items() if r.get('done')]
+    while len(RUNS) > MAX_RETAINED_RUNS and finished:
+        RUNS.pop(finished.pop(0), None)
 
 
 # ───────────────────────── discovery ─────────────────────────
@@ -124,9 +139,9 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
     q = queue.Queue()
 
     if npx is None:
-        q.put('[runner] npx not found on PATH — install Node.js 18+')
-        q.put(None)
-        RUNS[run_id] = {'proc': None, 'queue': q, 'done': True, 'exit': -1, 'report': None}
+        RUNS[run_id] = {'proc': None, 'queues': [], 'lock': threading.Lock(),
+                        'lines': ['[runner] npx not found on PATH — install Node.js 18+'],
+                        'done': True, 'exit': -1, 'report': None}
         return run_id
 
     argv = [npx, 'cross-env', f'ENVIRONMENT={env_name}', 'playwright', 'test', rel]
@@ -160,48 +175,103 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
             **popen_kw,
         )
     except Exception as e:
-        q.put(f'[runner] failed to start: {e}')
-        q.put(None)
-        RUNS[run_id] = {'proc': None, 'queue': q, 'done': True, 'exit': -1, 'report': None}
+        RUNS[run_id] = {'proc': None, 'queues': [], 'lock': threading.Lock(),
+                        'lines': [f'[runner] failed to start: {e}'],
+                        'done': True, 'exit': -1, 'report': None}
         return run_id
 
-    RUNS[run_id] = {'proc': proc, 'queue': q, 'done': False, 'exit': None, 'report': None}
+    # REL-3: one shared queue meant one consumer. Two browser tabs streaming the
+    # same run each stole half the lines, and a reconnect lost everything already
+    # drained. Every consumer now gets its own queue, fed from a replay buffer so
+    # a late or reconnecting subscriber sees the run from the beginning.
+    seeded = []
+    while True:
+        try:
+            seeded.append(q.get_nowait())
+        except queue.Empty:
+            break
+
+    RUNS[run_id] = {'proc': proc, 'queues': [], 'lines': list(seeded),
+                    'done': False, 'exit': None, 'report': None,
+                    'lock': threading.Lock()}
+    _evict_finished_runs()
 
     report_re = re.compile(r'(?:Ortoni Report generated at|report[:\s]+)\s*(.+?\.html)', re.IGNORECASE)
 
+    def _broadcast(run_id, item):
+        run = RUNS.get(run_id)
+        if not run:
+            return
+        with run['lock']:
+            if item is not None:
+                run['lines'].append(item)
+            for cq in list(run['queues']):
+                cq.put(item)
+
     def pump():
-        for line in proc.stdout:
-            clean = ANSI.sub('', line.rstrip('\n'))
-            m = report_re.search(clean)
-            if m:
-                RUNS[run_id]['report'] = m.group(1).strip().strip('"')
-            q.put(clean)
-        proc.wait()
-        RUNS[run_id]['exit'] = proc.returncode
-        RUNS[run_id]['done'] = True
-        q.put(None)                          # end-of-stream sentinel
+        deadline = time.monotonic() + RUN_TIMEOUT_S
+        try:
+            for line in proc.stdout:
+                clean = ANSI.sub('', line.rstrip('\n'))
+                m = report_re.search(clean)
+                if m:
+                    RUNS[run_id]['report'] = m.group(1).strip().strip('"')
+                _broadcast(run_id, clean)
+                if time.monotonic() > deadline:
+                    # REL-4: hard ceiling. Kill the tree, do not just stop reading.
+                    _broadcast(run_id, f'[runner] run exceeded {RUN_TIMEOUT_S}s — terminating')
+                    stop_run(run_id)
+                    break
+            proc.wait()
+        finally:
+            run = RUNS.get(run_id)
+            if run is not None:
+                run['exit'] = proc.returncode
+                run['done'] = True
+            _broadcast(run_id, None)         # end-of-stream sentinel
+            _evict_finished_runs()
 
     threading.Thread(target=pump, daemon=True).start()
     return run_id
 
 
 def stream(run_id: str):
-    """Generator of SSE events for a run's output."""
+    """SSE generator. Each caller gets its OWN queue, pre-seeded with everything
+    already emitted (REL-3), so multiple tabs and reconnects both work."""
     run = RUNS.get(run_id)
     if not run:
         yield 'event: end\ndata: {"exit": -1, "error": "unknown run"}\n\n'
         return
-    q = run['queue']
-    while True:
-        try:
-            line = q.get(timeout=30)
-        except queue.Empty:
-            yield ': keepalive\n\n'
-            continue
-        if line is None:
-            yield 'event: end\ndata: ' + json.dumps({'exit': run['exit'], 'report': run.get('report')}) + '\n\n'
+
+    my_q = queue.Queue()
+    with run['lock']:
+        backlog = list(run['lines'])
+        already_done = run['done']
+        run['queues'].append(my_q)
+
+    try:
+        for line in backlog:
+            yield 'data: ' + json.dumps({'line': line}) + '\n\n'
+        if already_done:
+            yield ('event: end\ndata: '
+                   + json.dumps({'exit': run['exit'], 'report': run.get('report')}) + '\n\n')
             return
-        yield 'data: ' + json.dumps({'line': line}) + '\n\n'
+
+        while True:
+            try:
+                line = my_q.get(timeout=30)
+            except queue.Empty:
+                yield ': keepalive\n\n'
+                continue
+            if line is None:
+                yield ('event: end\ndata: '
+                       + json.dumps({'exit': run['exit'], 'report': run.get('report')}) + '\n\n')
+                return
+            yield 'data: ' + json.dumps({'line': line}) + '\n\n'
+    finally:
+        with run['lock']:
+            if my_q in run['queues']:
+                run['queues'].remove(my_q)
 
 
 def stop_run(run_id: str) -> bool:

@@ -218,9 +218,12 @@ def api_engines():
     return jsonify({'ok': True, 'engines': engines.catalog()})
 
 
+CANDIDATE_PORTS = (5000, 5050, 8000)
+
+
 def _free_port(preferred=5000):
     import socket
-    for port in (preferred, 5050, 8000, 0):
+    for port in (*CANDIDATE_PORTS, 0):
         try:
             s = socket.socket()
             s.bind(('127.0.0.1', port))
@@ -232,21 +235,44 @@ def _free_port(preferred=5000):
     return preferred
 
 
-def _already_running(port=5000):
-    """If a Studio instance is already up, just reuse it."""
+def _studio_on(port: int) -> bool:
+    """Is a TestHub Studio — not merely *something* — listening on this port?
+
+    AVL-1: the old check probed only 5000 and treated ANY HTTP 200 as "the Studio
+    is up", while _free_port() might bind 5050, 8000 or a random port. Starting
+    twice therefore gave two instances on different ports writing the same
+    drafts/draft.json, with neither aware of the other. Observed in practice.
+
+    Now: probe every port the Studio could have chosen, and verify the response is
+    actually ours before reusing it.
+    """
+    import json as _json
     import urllib.request
     try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/draft', timeout=1) as r:
-            return r.status == 200
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/engines', timeout=1) as r:
+            if r.status != 200:
+                return False
+            body = _json.loads(r.read().decode('utf-8', 'replace'))
+            return isinstance(body, dict) and 'engines' in body
     except Exception:
         return False
 
 
+def _find_running_studio() -> int | None:
+    for port in CANDIDATE_PORTS:
+        if _studio_on(port):
+            return port
+    return None
+
+
 def main():
     import threading, webbrowser
-    if _already_running(5000):
-        webbrowser.open('http://127.0.0.1:5000')
-        print('TestHub Automation Studio is already running — opened it in your browser.')
+    running = _find_running_studio()
+    if running:
+        url = f'http://127.0.0.1:{running}'
+        webbrowser.open(url)
+        print(f'TestHub Automation Studio is already running at {url} — opened it in your browser.')
+        print('Refusing to start a second instance: two Studios would share one drafts/draft.json.')
         return
     port = _free_port(5000)
     url = f'http://127.0.0.1:{port}'

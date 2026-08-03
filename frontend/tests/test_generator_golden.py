@@ -1,0 +1,170 @@
+"""
+Tests for generator.py — the component that writes every asset the platform
+produces, and which had NO tests at all until now.
+
+Why this file exists
+--------------------
+The 132 TypeScript tests validate the *framework*. They say nothing about the
+generator. `scripts/demo.sh` exercises it end to end, which catches "it crashed"
+but never "it emitted a subtly wrong assertion" — and a subtly wrong assertion is
+exactly what ships to a client and passes review unnoticed.
+
+For a company whose position is "we prove the technology did the right work", an
+unverified generator is the gap a client QA or security review finds first.
+
+What is asserted
+----------------
+1. DETERMINISM — same intent in, identical assets out. Every other guarantee
+   rests on this: if output drifts between runs, no reviewer can sign anything
+   off, and golden-file review is impossible.
+2. STRUCTURE — the matrix produces a happy path, every row carries an expected
+   status, and emitted specs contain real Playwright scaffolding.
+3. SAFETY INVARIANTS — no secret literals in generated assets, and no invented
+   HTTP status codes. Both are promises the design already makes; making them
+   tests stops them eroding into conventions.
+
+API shapes below were read from the module, not assumed:
+    lenient_json_parse(text) -> (ordered_pairs, name_map) | None
+    build_matrix(cfg, fields, create_method) -> (column_names, rows_as_dicts)
+
+Run:  frontend/.venv/bin/python -m pytest frontend/tests -q
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+FRONTEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FRONTEND))
+
+from generator import (  # noqa: E402
+    build_matrix,
+    lenient_json_parse,
+    render_data_ts,
+    render_test_ts,
+)
+
+
+# ───────────────────────── fixtures ─────────────────────────
+
+def base_cfg(**over) -> dict:
+    cfg = {
+        'assetName': 'clients',
+        'serviceName': 'customer-service',
+        'method': 'POST',
+        'endpoint': '/v1/clients',
+        'expectedStatus': '201',
+        'bodyFormat': 'JSON',
+        'requestPayload': '{ "name": "Morpheus", "job": "leader" }',
+        'expectedResponse': '',
+        'positive': True,
+        'negative': True,
+        'env': 'dev',
+        'authType': 'apikey',
+    }
+    cfg.update(over)
+    return cfg
+
+
+def fields_from(cfg) -> list:
+    parsed = lenient_json_parse(cfg['requestPayload'])
+    assert parsed is not None, 'fixture payload should parse'
+    pairs, _names = parsed
+    return pairs
+
+
+def matrix(cfg):
+    """-> (column_names, rows) where each row is a dict keyed by column name."""
+    return build_matrix(cfg, fields_from(cfg), cfg.get('method', 'POST'))
+
+
+# ───────────────────────── 1. determinism ─────────────────────────
+
+def test_matrix_is_deterministic():
+    cfg = base_cfg()
+    f = fields_from(cfg)
+    assert build_matrix(cfg, f, 'POST') == build_matrix(cfg, f, 'POST'), \
+        'build_matrix is not deterministic — golden review would be impossible'
+
+
+def test_render_is_deterministic():
+    cfg = base_cfg()
+    f = fields_from(cfg)
+    assert render_data_ts(cfg, f, 'POST') == render_data_ts(cfg, f, 'POST'), \
+        'render_data_ts emitted different bytes for identical input'
+
+
+# ───────────────────────── 2. structure ─────────────────────────
+
+def test_matrix_has_a_happy_path_and_typed_rows():
+    cfg = base_cfg()
+    header, rows = matrix(cfg)
+    assert 'TestName' in header, f'unexpected header: {header}'
+    assert rows, 'no scenario rows produced'
+    assert any('happy' in str(r.get('TestName', '')).lower() for r in rows), \
+        'no happy-path row in the matrix'
+    assert all('ExpectedStatus' in r for r in rows), 'a row carries no ExpectedStatus'
+
+
+def test_no_invented_http_status_codes():
+    """Every emitted status must be a real HTTP status, never a made-up number."""
+    header, rows = matrix(cfg := base_cfg())
+    codes = {str(r['ExpectedStatus']).strip() for r in rows
+             if str(r.get('ExpectedStatus', '')).strip()}
+    assert codes, 'matrix emitted no expected statuses at all'
+    for c in codes:
+        assert c.isdigit() and len(c) == 3 and c[0] in '12345', \
+            f'implausible HTTP status emitted: {c!r}'
+
+
+def test_spec_contains_playwright_scaffolding():
+    cfg = base_cfg()
+    spec = render_test_ts(cfg, 'clients', 'customer-service', 'clients-tests.xlsx',
+                          has_body=True, has_params=False)
+    assert 'import' in spec
+    assert 'test.describe' in spec or 'test(' in spec
+
+
+@pytest.mark.parametrize('payload', [
+    '{ "name": "Morpheus" }',
+    '{ "id": "demo1", "nested": { "a": 1 } }',
+    '{ "name": "Morpheus", "job": "leader", "extra": "x" }',
+])
+def test_varied_json_payloads_produce_rows(payload):
+    header, rows = matrix(base_cfg(requestPayload=payload))
+    assert rows, f'no scenario rows for payload {payload!r}'
+
+
+# ───────────────────────── 3. safety invariants ─────────────────────────
+
+SECRET_MARKERS = ('password=', 'apikey=', 'api_key=', 'bearer ey', 'secret=')
+
+
+def test_no_secret_literals_in_generated_assets():
+    """Generated assets carry env-var REFERENCES, never values.
+
+    This is the invariant the MFT design already promises ("no secret is ever
+    written into a generated asset"). Asserting it stops the promise decaying
+    into a convention nobody checks.
+    """
+    out = render_data_ts(base_cfg(authType='apikey'), fields_from(base_cfg()), 'POST').lower()
+    for marker in SECRET_MARKERS:
+        assert marker not in out, f'possible secret literal in generated asset: {marker!r}'
+
+
+def test_lenient_json_parse_tolerates_sloppy_input():
+    """Testers paste trailing commas and single quotes. That tolerance is
+    load-bearing for the Studio's UX and must not regress."""
+    pairs, _ = lenient_json_parse('{ "a": 1, }')     # trailing comma
+    assert pairs == [('a', 1)]
+    pairs, _ = lenient_json_parse("{ 'a': 1 }")      # single quotes
+    assert pairs == [('a', 1)]
+
+
+def test_lenient_json_parse_returns_none_on_garbage():
+    """Unparseable input returns None rather than raising — the Studio depends on
+    that to show a validation message instead of a 500."""
+    assert lenient_json_parse('not json at all') is None
