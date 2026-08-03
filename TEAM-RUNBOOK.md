@@ -147,11 +147,14 @@ in the whole setup.
 
 ```bash
 # Studio unit tests — determinism, safety invariants, catalog integrity
-frontend/.venv/bin/python -m pytest frontend/tests -q          # 27 passing
+frontend/.venv/bin/python -m pytest frontend/tests -q          # 56 passing
 
 # The framework's own suites (both verified on a clean clone)
 npx cross-env ENVIRONMENT=dev playwright test src/tests/formExample   # 30 passed
 npx cross-env ENVIRONMENT=dev playwright test src/tests/portal        #  5 passed — UI
+
+# Both suites also run in CI on every push to main — the framework suite and the
+# Studio suite are separate jobs, so neither can hide a failure in the other.
 ```
 
 The generator tests are worth understanding, because they are what makes the output
@@ -197,10 +200,32 @@ All three were observed against a live org, not inferred from reading the code.
 **Proven end to end, executing:** API, UI, Performance, Security, LLM Security, Mobile
 (Android emulator + iOS simulator), AI Agentic.
 
-**Assets proven, execution needs your org:** Salesforce, Agentforce.
-
-**Not done:** real-device iOS (needs a provisioning profile), and the UI engine against
-a real Cloud23 application (needs Cloud23 access).
+**Assets proven, execution needs your own org:** Salesforce, Agentforce.
 
 Some source files under `src/ui/` are vendored from Vijay's branch and carry attribution
 headers naming him as the author.
+
+## 8. Known gaps
+
+Written down rather than left to be discovered. Nothing here blocks using the Studio;
+they are the honest edges. Roughly in the order they are worth attention.
+
+| # | Gap | Why it matters |
+|---|---|---|
+| 1 | **`generator.py` is 1,767 lines** with 6 near-duplicate `render_data_ts*` and 4 `build_matrix*` | Not cosmetic. A wrong HTTP-status assumption had to be fixed in three separate places because of this duplication, and the first fix missed two of them. The next defect will behave the same way. |
+| 2 | **Windows is unproven** | Two Windows-specific bugs were found and fixed (ZAP detected via `zap.bat`, platform-aware install hints) and the process handling is cross-platform, but no one has actually run this on Windows. |
+| 3 | **Salesforce APIs are not covered** | What exists is Salesforce *UI* automation — page objects and flows. API-level Salesforce testing remains future work. |
+| 4 | **Real-device iOS needs a paid Apple Developer membership** | Measured, not assumed — see §3. Simulator testing is fully proven. |
+| 5 | **UI engine has never run against a real Cloud23 application** | It is proven against a local fixture and the accelerator's own keyword layer. |
+| 6 | **iOS 26.5 does not work at all** | devicekit 0.0.23's WebDriverAgent never becomes ready, at any timeout. Use an iOS 26.0 simulator. |
+| 7 | **Two test-data conventions** | The API engine writes `test-data/excel`; the Salesforce engine writes `src/testdata/yaml`. Pick one. |
+| 8 | **No `src/interfaces/`** | Interfaces live only in `src/ui/interfaces/`; the auth classes declare theirs inline. The coding standard asks for interfaces and gets them, just not centrally. |
+| 9 | **The Paths dialog steers only some engines** | See §3. Four fields, six engines that ignore them. |
+| 10 | **The Studio runs on Flask's development server** | Correct for a localhost tool, and it binds to 127.0.0.1 with a CSRF guard. It is not a production server and is not meant to be one. |
+
+### What is deliberately NOT a gap
+
+The engines that emit assets but cannot execute them — Salesforce, Agentforce, and any
+engine on a machine without its tooling — are not broken. Emitting a reviewable,
+governed asset is the product; execution depends on what your machine and your org can
+reach, and preflight tells you which. An amber badge is the system being honest.

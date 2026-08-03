@@ -32,10 +32,10 @@ jobs:
       ENVIRONMENT: dev
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '20'
           cache: npm
@@ -58,3 +58,34 @@ jobs:
       - name: Run deterministic framework suite
         # Fails the job on any test failure (default non-zero exit propagates).
         run: npx cross-env ENVIRONMENT=dev playwright test
+
+  studio-tests:
+    name: Studio engine suite (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Studio dependencies
+        # Matches SETUP.md section 6. No requirements.txt on purpose — the
+        # Studio has exactly two runtime dependencies and pinning them in a
+        # third place is another thing to drift.
+        run: python -m pip install --quiet flask openpyxl pytest
+
+      - name: Run Studio engine suite
+        # These assert the things that decide whether generated assets can be
+        # trusted: determinism, no invented HTTP status codes, no secret
+        # literals, the overwrite guard that stops a regenerate destroying
+        # hand-edited tests, and that every engine's preflight degrades rather
+        # than raising on a machine without the tooling.
+        #
+        # They ran only on a developer's laptop until now, which meant CI could
+        # be green while every one of those guarantees was broken — the exact
+        # failure the guarantees exist to prevent.
+        run: python -m pytest frontend/tests -q
