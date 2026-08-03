@@ -72,6 +72,15 @@ section.card.collapsed .sec-toggle svg{transform:rotate(-90deg)}
 section.card .card-title{cursor:pointer;user-select:none;margin-bottom:13px}
 section.card.collapsed .card-title{margin-bottom:0}
 /* Paths modal */
+/* Ortoni report viewer. Shown INLINE rather than via window.open(), because the
+   run-finished handler fires from an EventSource callback — not a user gesture —
+   so every popup blocker blocks it. The old code even had a fallback line for
+   that case, which meant the "opens automatically" promise quietly became
+   "here is a link to click". An iframe on our own origin cannot be blocked. */
+#report-overlay{position:fixed;inset:0;background:rgba(4,6,10,.72);backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;z-index:90}
+#report-overlay.open{display:flex}
+#report-modal{width:94vw;height:92vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border-3);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.6);overflow:hidden}
+#report-modal iframe{flex:1;width:100%;border:0;background:#fff}
 #paths-overlay{position:fixed;inset:0;background:rgba(4,6,10,.66);backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;z-index:80}
 #paths-overlay.open{display:flex}
 #paths-modal{width:440px;max-width:92vw;background:var(--panel);border:1px solid var(--border-3);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.6)}
@@ -145,6 +154,19 @@ section.card.collapsed .card-title{margin-bottom:0}
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             Paths
           </button>
+        </div>
+
+        <!-- Ortoni report viewer (inline; see #report-overlay in the stylesheet) -->
+        <div id="report-overlay">
+          <div id="report-modal">
+            <div class="pm-head" style="display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--border)">
+              <span style="font-size:14px;font-weight:700;color:var(--text-hi)">Ortoni Report</span>
+              <span id="report-name" class="mono" style="font-size:11px;color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              <a id="report-newtab" class="btn" target="_blank" rel="noopener" style="font-size:12px">Open in new tab ↗</a>
+              <button id="report-close" class="btn" style="width:32px;height:32px;padding:0;justify-content:center">✕</button>
+            </div>
+            <iframe id="report-frame" title="Ortoni test report"></iframe>
+          </div>
         </div>
 
         <!-- Paths modal (persistent output locations — Thabiso-branch defaults) -->
@@ -584,7 +606,28 @@ section.card.collapsed .card-title{margin-bottom:0}
 'use strict';
 const $ = id => document.getElementById(id);
 const has = v => v !== undefined && v !== null && String(v).trim() !== '';
-let toastT; function toast(m){ $('toast').textContent = m; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(()=>$('toast').classList.remove('show'), 3400); }
+
+  // ── Ortoni report viewer ──────────────────────────────────────────────────
+  function showReport(url, absPath) {
+    const overlay = $('report-overlay'), frame = $('report-frame');
+    $('report-name').textContent = absPath ? absPath.split('/').pop() : '';
+    $('report-newtab').href = url;
+    frame.src = url;                       // same origin -> never popup-blocked
+    overlay.classList.add('open');
+  }
+  function hideReport() {
+    $('report-overlay').classList.remove('open');
+    $('report-frame').src = 'about:blank';  // stop the iframe holding 1.4MB alive
+  }
+  $('report-close').addEventListener('click', hideReport);
+  $('report-overlay').addEventListener('click', e => {
+    if (e.target === $('report-overlay')) hideReport();   // click the backdrop
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('report-overlay').classList.contains('open')) hideReport();
+  });
+
+  let toastT; function toast(m){ $('toast').textContent = m; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(()=>$('toast').classList.remove('show'), 3400); }
 
 /* ══════════════════ VERIFIED GENERATION CORE ══════════════════
    Lifted verbatim from the shipped Row Builder (commit 9aa092d) and the
@@ -1851,9 +1894,11 @@ Output of  npx cross-env ENVIRONMENT=&lt;env&gt; playwright test &lt;spec&gt;  s
         if (report) q.set('path', report);
         const reportUrl = '/api/report?' + q.toString();
         write('');
-        write('Opening report…', '#7F9CC4');
-        const win = window.open(reportUrl, '_blank');
-        if (!win) write('Report ready — click to open: ' + reportUrl, '#7F9CC4');
+        // Load it INLINE. window.open() from here is a popup — this handler runs
+        // on an EventSource event, not a click — so the browser blocks it and the
+        // report never appears. An iframe on our own origin always loads.
+        showReport(reportUrl, report);
+        write('Report opened — press Esc or ✕ to close it.', '#7F9CC4');
         es.close(); es = null; currentRun = null;
         $('run-exec').disabled = false; $('run-stop').style.display = 'none';
       });
