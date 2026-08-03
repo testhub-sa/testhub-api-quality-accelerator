@@ -1,3 +1,4 @@
 {
-  "target-dev-hub": "TestHubDevHub"
+  "target-dev-hub": "StudioDevHub",
+  "target-org": "AgentforceDev"
 }

@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 from .base import Assets, Row, field, register, section
+from .salesforce import _scratch_orgs, _sf_orgs
 
 
 def _js(s) -> str:
@@ -50,11 +52,24 @@ class AgentforceEngine:
     id = 'af'
     title = 'Agentforce Testing'
     emits_assets = True
-    can_execute = False
+
+    @property
+    def can_execute(self) -> bool:
+        # An Agentforce-enabled scratch org is what makes AiEvaluationDefinition
+        # available; without one the CLI rejects the deploy with INVALID_TYPE.
+        return bool(_scratch_orgs()) and shutil.which('sf') is not None
 
     def preflight(self) -> tuple[bool, str]:
-        return True, ('Emits Agentforce Testing Center specs. Execution needs a Salesforce org with '
-                      'Agentforce enabled and the sf CLI — run with:  sf agent test run')
+        scratch = _scratch_orgs()
+        if scratch:
+            names = ', '.join(sorted(scratch))
+            return True, (f'Agentforce-capable scratch org authenticated ({names}). Validate without '
+                          'deploying:  sf agent test create --spec <file> --preview -o <org>')
+        if _sf_orgs():
+            return True, ('Org authenticated but no scratch org. Agentforce needs one created with '
+                          'the Einstein1AIPlatform feature — see config/afdx-scratch-def.json')
+        return True, ('Emits Agentforce Testing Center specs. Execution needs an org with '
+                      'Agentforce enabled — run:  sf agent test run')
 
     def schema(self):
         return [

@@ -32,6 +32,11 @@ Inventing one would emit a test that cannot compile.
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
+from functools import lru_cache
+
 from pathlib import Path
 
 from .base import Assets, Row, register
@@ -86,17 +91,54 @@ def _yaml_scalar(v) -> str:
     return s
 
 
+
+@lru_cache(maxsize=1)
+def _sf_orgs() -> dict:
+    """Authenticated Salesforce orgs, via the sf CLI. Cached — preflight runs on
+    every catalogue read and shelling out is not free."""
+    exe = shutil.which('sf')
+    if not exe:
+        return {}
+    try:
+        out = subprocess.run([exe, 'org', 'list', '--json'],
+                             capture_output=True, text=True, timeout=25).stdout
+        res = json.loads(out).get('result', {})
+    except Exception:
+        return {}
+    orgs = {}
+    for key in ('devHubs', 'nonScratchOrgs', 'scratchOrgs', 'sandboxes'):
+        for o in (res.get(key) or []):
+            alias = o.get('alias') or o.get('username')
+            if alias:
+                orgs[alias] = {'username': o.get('username'), 'kind': key,
+                               'isDevHub': bool(o.get('isDevHub'))}
+    return orgs
+
+
+def _scratch_orgs() -> dict:
+    return {a: v for a, v in _sf_orgs().items() if v['kind'] == 'scratchOrgs'}
+
+
 class SalesforceEngine:
     id = 'sf'
     title = 'Salesforce Test Automation'
     emits_assets = True
-    can_execute = False        # needs a sandbox org — never claim otherwise
+
+    @property
+    def can_execute(self) -> bool:
+        return bool(_scratch_orgs())
 
     def preflight(self) -> tuple[bool, str]:
-        # Asset generation is always available; execution is not, and the rail
-        # must say so rather than let a tester discover it mid-run.
-        return True, ('Emits assets for the Salesforce accelerator. Execution needs a '
-                      'sandbox org and that repo checked out — not runnable from the Studio.')
+        scratch = _scratch_orgs()
+        if scratch:
+            names = ', '.join(sorted(scratch))
+            return True, (f'Scratch org authenticated ({names}) — assets can be generated and '
+                          'deployed. Running them still needs the accelerator repo checked out.')
+        if _sf_orgs():
+            return True, ('A Salesforce org is authenticated but no scratch org exists. Create one: '
+                          'sf org create scratch --definition-file config/afdx-scratch-def.json')
+        return True, ('Emits assets for the Salesforce accelerator. Execution needs an '
+                      'authenticated org — sf org login web.')
 
     # ───────────────────────── matrix ─────────────────────────
 
