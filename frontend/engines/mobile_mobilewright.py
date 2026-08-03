@@ -46,6 +46,7 @@ running it, and the emitted README says so plainly.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -71,6 +72,31 @@ def _safe(s: str) -> str:
 def _js(s) -> str:
     """Safe TS string literal — json.dumps handles quotes and backslashes."""
     return json.dumps(str(s))
+
+
+def _device_regex(device: str) -> str:
+    """Body of a JS regex literal `/.../` matching a device name.
+
+    deviceName is documented as a regex ("Pixel", "iPhone"), so this must NOT
+    escape metacharacters — that would break the intentional case. Two things
+    it must do:
+
+    1. Escape the delimiter. An unescaped `/` closes the literal early and
+       emits TypeScript that does not parse. Real device names are outside our
+       control — they come back from `mobilecli devices` as whatever the owner
+       typed in iOS Settings — so this is reachable, not theoretical.
+       Escaping `/` cannot change what the regex matches.
+    2. Reject a pattern that is not a valid regex, here, with a message naming
+       the field. Otherwise an unbalanced `(` or `[` sails through and fails
+       later as a TypeScript syntax error in a generated file the user did not
+       write, which is a much harder thing to act on.
+    """
+    pattern = str(device or '').strip() or 'iPhone'
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f'Device name pattern is not a valid regex: {exc}') from exc
+    return re.sub(r'(?<!\\)/', r'\\/', pattern)
 
 
 class MobileWrightEngine:
@@ -256,7 +282,7 @@ class MobileWrightEngine:
             'export default defineConfig({',
             f'  platform: {_js(platform)},',
             f'  bundleId: {_js(bundle)},',
-            f'  deviceName: /{device}/,',
+            f'  deviceName: /{_device_regex(device)}/,',
             f'  timeout: {int(timeout) if timeout.isdigit() else 30000},',
             "  testDir: './tests',",
             '});',
