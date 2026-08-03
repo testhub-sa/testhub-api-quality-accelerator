@@ -59,11 +59,18 @@ class SecurityZapEngine:
         '/Applications/OWASP ZAP.app/Contents/Java/zap.sh',
     )
 
+    # Windows ships the launcher as zap.bat, so probing only for zap.sh reports
+    # "ZAP is not installed" on a machine where it plainly is — the one failure
+    # mode this preflight exists to avoid. Same class of bug as the macOS .app
+    # bundle above, different platform.
+    LAUNCHERS = ('zap.sh', 'zap.bat')
+
     @staticmethod
     def zap_path() -> str | None:
-        found = shutil.which('zap.sh')
-        if found:
-            return found
+        for launcher in SecurityZapEngine.LAUNCHERS:
+            found = shutil.which(launcher)
+            if found:
+                return found
         for p in SecurityZapEngine.BUNDLE_PATHS:
             if Path(p).is_file():
                 return p

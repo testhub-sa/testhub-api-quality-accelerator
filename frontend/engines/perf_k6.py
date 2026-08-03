@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from .base import Assets, Row, field, register, section
@@ -25,6 +26,19 @@ def _js(s) -> str:
 
 def _safe(s: str) -> str:
     return ''.join(c for c in str(s or '').strip() if c.isalnum() or c in '-_') or 'asset'
+
+
+def _k6_install_hint() -> str:
+    """Install command for the platform the Studio is actually running on.
+
+    A preflight that says "brew install k6" to someone on Windows has told them
+    nothing — the whole point of these strings is that they can be pasted.
+    """
+    if sys.platform == 'win32':
+        return 'winget install k6  (or: choco install k6)'
+    if sys.platform == 'darwin':
+        return 'brew install k6'
+    return 'see https://k6.io/docs/get-started/installation/'
 
 
 PROFILES = {
@@ -50,7 +64,7 @@ class PerfK6Engine:
         if k6:
             return True, f'k6 found at {k6} — scripts can be generated and run.'
         return True, ('k6 is not installed, so scripts are generated but cannot be run here. '
-                      'Install with:  brew install k6')
+                      f'Install with:  {_k6_install_hint()}')
 
     def schema(self):
         return [

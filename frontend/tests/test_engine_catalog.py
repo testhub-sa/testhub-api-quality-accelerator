@@ -20,6 +20,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 
@@ -54,6 +56,42 @@ def test_bespoke_engines_are_flagged_rather_than_looking_empty():
     ui = next(m for m in engines.catalog() if m['id'] == 'ui')
     assert ui['hasSchema'] is False
     assert ui['schema'] == []
+
+
+@pytest.mark.parametrize('platform', ['win32', 'darwin', 'linux'])
+def test_preflight_never_raises_on_any_platform(platform, monkeypatch):
+    """Preflight runs on every page load, so an exception here is a dead Studio.
+
+    The tool-MISSING branch is the one that never runs on the developer's own
+    machine — everything is installed — which is exactly why it rots. A missing
+    `import sys` in the k6 install hint sat undetected for this reason: the
+    branch only executes on a machine without k6, i.e. every machine except the
+    author's. Forcing each platform exercises the strings a new joiner sees.
+    """
+    import shutil
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(shutil, 'which', lambda *_a, **_k: None)
+
+    for meta in engines.catalog():
+        eng = engines.get(meta['id'])
+        ready, reason = eng.preflight()      # must not raise
+        assert isinstance(ready, bool)
+        assert (reason or '').strip(), f'{meta["id"]} gave no reason on {platform}'
+
+
+def test_install_hints_match_the_running_platform():
+    """A hint that cannot be pasted is not a hint. Telling a Windows user to
+    run brew is the same as telling them nothing."""
+    from engines.perf_k6 import _k6_install_hint
+
+    for platform, expected in (('win32', 'winget'), ('darwin', 'brew'), ('linux', 'k6.io')):
+        saved = sys.platform
+        try:
+            sys.platform = platform          # module reads it at call time
+            assert expected in _k6_install_hint(), \
+                f'{platform} should be told about {expected}'
+        finally:
+            sys.platform = saved
 
 
 def test_schema_fields_are_renderable():

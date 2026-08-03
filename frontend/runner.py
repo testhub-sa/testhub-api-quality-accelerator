@@ -91,9 +91,12 @@ def _garak_bin():
 
 
 def _zap_bin():
-    found = _which('zap.sh')
-    if found:
-        return found
+    # zap.bat is the Windows launcher — see SecurityZapEngine.LAUNCHERS. The
+    # runner probes independently of the engine, so it has to know this too.
+    for launcher in ('zap.sh', 'zap.bat'):
+        found = _which(launcher)
+        if found:
+            return found
     for p in ('/Applications/ZAP.app/Contents/Java/zap.sh',
               '/Applications/OWASP ZAP.app/Contents/Java/zap.sh'):
         if Path(p).is_file():
@@ -174,7 +177,7 @@ def kind_for(path: str) -> str | None:
 def runtime_status() -> dict:
     """kind -> {label, available, hint}. Drives honest UI badges."""
     hints = {
-        'k6': 'brew install k6',
+        'k6': 'brew install k6  (Windows: winget install k6 · Linux: see k6.io/docs)',
         'zap': 'brew install --cask zap, or run via Docker',
         'garak': 'pipx install garak (pulls torch, ~1.5 GB)',
         'wdio': 'npm i -D @wdio/cli, plus a booted device',
