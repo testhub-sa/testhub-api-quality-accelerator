@@ -317,9 +317,11 @@ def build_matrix(cfg, fields, create_method):
                         vals={**base_vals, f0: 'A' * 300, f1: 'B' * 300}))
         rows.append(row('Invalid UrlEncoded', pm='invalidJson'))                   # verbatim junk body → 201
         rows.append(row('Invalid Endpoint', ep='/invalid' + endpoint, st='404'))
-        # collection endpoint → PUT/PATCH are 404 (mirrors the sheet).
-        for m, st in [('GET', '200'), ('PUT', '404'), ('PATCH', '404'),
-                      ('DELETE', '204'), ('OPTIONS', '204'), ('HEAD', '200')]:
+        # Derived from the endpoint shape — see _is_resource_endpoint. Hard-coding
+        # the collection answer here matched the pinned demo endpoint and asserted
+        # 404 against a resource route that works, which passes while checking
+        # nothing.
+        for m, st in _unsupported_verb_rows(endpoint):
             rows.append(row(f'Unsupported {m}', m=m, st=st))
         for name, acc in INVALID_ACCEPTS:
             rows.append(row(name, acc=acc))                                        # Accept ignored → 201
@@ -1420,10 +1422,10 @@ def build_matrix_binary(cfg, create_method, binary_path):
     rows.append(row('Upload Large File', c_type='application/pdf'))
     rows.append(row('Upload Empty File', c_type='application/pdf'))
     rows.append(row('Invalid File Path', f='test-data/files/does-not-exist.pdf', c_type='application/pdf'))
-    # Routing / method negatives (collection endpoint → PUT/PATCH 404).
+    # Routing / method negatives — codes follow the endpoint shape, not a
+    # hard-coded guess. See _is_resource_endpoint.
     rows.append(row('Invalid Endpoint', ep='/invalid' + endpoint, st='404'))
-    for m, st in [('GET', '200'), ('PUT', '404'), ('PATCH', '404'),
-                  ('DELETE', '204'), ('OPTIONS', '204'), ('HEAD', '200')]:
+    for m, st in _unsupported_verb_rows(endpoint):
         rows.append(row(f'Unsupported {m}', m=m, st=st))
     # Invalid Accept ("Invalid Header …") — the mock ignores Accept → 201.
     for name, acc in INVALID_ACCEPTS:

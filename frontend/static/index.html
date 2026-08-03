@@ -55,7 +55,10 @@ button{font-family:inherit;cursor:pointer}
 .check-row{display:flex;align-items:center;gap:9px;margin-bottom:8px}
 .check-dot{flex:none;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--fill-1);border:1px solid var(--border-3);color:var(--muted);font-size:11px;font-weight:800}
 .check-dot.ok{background:var(--success);border-color:var(--success);color:var(--on-accent)}
-#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(80px);background:var(--raised);border:1px solid rgba(255,106,26,.45);color:var(--text);font-size:13px;font-weight:600;border-radius:10px;padding:11px 18px;transition:transform .25s;z-index:99;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+/* max-width + wrapping: without them a long message (e.g. the overwrite
+   refusal, which names files) stretches the toast past both edges of the
+   viewport and is unreadable. */
+#toast{max-width:min(560px,calc(100vw - 48px));white-space:normal;overflow-wrap:anywhere;line-height:1.45;text-align:center;position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(80px);background:var(--raised);border:1px solid rgba(255,106,26,.45);color:var(--text);font-size:13px;font-weight:600;border-radius:10px;padding:11px 18px;transition:transform .25s;z-index:99;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 #toast.show{transform:translateX(-50%) translateY(0)}
 .summary-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
 .summary-k{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin-bottom:6px}

@@ -161,12 +161,21 @@ class WouldClobber(Exception):
 
     def __init__(self, paths: list[str]):
         self.paths = paths
+        # Kept SHORT on purpose. The frontend renders this in a toast that has
+        # no max-width and clears itself in a few seconds, so a message full of
+        # absolute paths is a message nobody reads. Lead with the decision and
+        # the remedy; name files by basename; hand the full paths to callers
+        # through .paths / the wouldClobber field instead.
+        names = ', '.join(Path(p).name for p in paths[:3])
+        if len(paths) > 3:
+            names += f' (+{len(paths) - 3} more)'
+        # Only offers what the Studio UI can actually do. There is no Overwrite
+        # control on the page yet — the overwrite:true flag exists for API
+        # callers — so pointing a tester at a button that is not there would
+        # turn a clear refusal back into a dead end.
         super().__init__(
-            'Refusing to overwrite files the Studio did not generate: '
-            + ', '.join(paths)
-            + '. Move or delete them, or generate to a different path. '
-              '(Files carrying the generated-by header are always safe to '
-              'regenerate and are not affected.)')
+            f'Not overwriting {len(paths)} file(s) that were edited by hand: '
+            f'{names}. Move or rename them, then generate again.')
 
 
 def _is_ours(path: Path) -> bool:

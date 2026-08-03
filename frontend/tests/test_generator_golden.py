@@ -190,6 +190,42 @@ def test_endpoint_shape_detection(endpoint, is_resource):
     assert _is_resource_endpoint(endpoint) is is_resource
 
 
+@pytest.mark.parametrize('body_format', ['JSON', 'XML', 'URLENCODED', 'FORM'])
+def test_every_body_format_follows_the_endpoint_shape(body_format):
+    """The first version of this fix only reached the JSON path.
+
+    Testing the helper in isolation could not catch that — the helper was
+    right, three of the five call sites simply never asked it. So assert
+    through the actual matrix, per body format, which is the level at which
+    "did every path get fixed" is answerable.
+
+    Formats whose rule is genuinely different (MFT is GET-only, the strict
+    mock rejects non-POST — both 405 Method Not Allowed) are excluded on
+    purpose: 405 is the correct code for an existing path that refuses a verb,
+    and is not a collection-vs-resource question.
+    """
+    def statuses(endpoint):
+        cfg = base_cfg(bodyFormat=body_format, endpoint=endpoint,
+                       requestPayload='{ "name": "Morpheus", "job": "leader" }')
+        _hdr, rows = matrix(cfg)
+        return {str(r['TestName']): str(r['ExpectedStatus'])
+                for r in rows if 'Unsupported' in str(r.get('TestName', ''))}
+
+    collection = statuses('/api/users')
+    resource = statuses('/api/users/2')
+    if not collection:
+        pytest.skip(f'{body_format} emits no Unsupported rows')
+
+    for verb, expected in (('PUT', '404'), ('PATCH', '404')):
+        key = f'Unsupported {verb}'
+        if key in collection:
+            assert collection[key] == expected, \
+                f'{body_format}: collection endpoint should expect {expected} for {verb}'
+            assert resource[key] == '200', \
+                f'{body_format}: resource endpoint should expect 200 for {verb} ' \
+                f'— this path is still hard-coded'
+
+
 def test_generated_assets_identify_themselves():
     """The banner is what lets generate() recognise its own output. Without it
     the overwrite guard treats every previously-generated file as hand-written
