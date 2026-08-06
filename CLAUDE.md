@@ -1,53 +1,97 @@
-# API Automation Framework
+# TestHub Automation Studio
 
-> **Working on the Automation Studio?** Start with `TESTHUB_TASK_BRIEF.md` in the
-> repo root — it has the step-by-step plan, the current verified/unverified
-> state, and the open decisions. Supporting docs: `SPEC_GAP.md` (what does not
-> yet match spec) and `docs/thabiso-spec.txt` (the raw spec).
+Governed test-asset generation and execution across eight capabilities. Two layers in one repo:
 
-## Purpose
+1. **API Automation Framework** (`src/`) — TypeScript + Playwright + Axios. Offline,
+   deterministic: every example suite spins up an in-process contract mock in `beforeAll`,
+   so the suite needs no network and no real secrets. Reporting via Ortoni + Playwright HTML.
+2. **The Studio** (`frontend/`) — Flask app (`app.py`, :5050) over a Python engine registry
+   (`frontend/engines/`). Each engine declares its own schema, `emits_assets` and
+   `can_execute`; the frontend renders any engine generically and previews come from
+   `POST /api/preview` (the engine's own `build_matrix()` — never re-derive scenarios in JS).
 
-Reusable API Automation Framework built using:
+> Older docs may reference `TESTHUB_TASK_BRIEF.md`, `SPEC_GAP.md`, `docs/thabiso-spec.txt`
+> — those files are not in this repo. Start with this file, then `SESSION-HANDOFF.md`
+> (restart steps, org details), `TEAM-RUNBOOK.md`, `SETUP.md`, and `docs/`.
 
-- TypeScript
-- Playwright
-- Axios
-- Ortoni Reporting
+## Verified state — 2026-08-06, this machine (fresh clone)
 
-## Current Goal
+- `npx cross-env ENVIRONMENT=dev playwright test` → **137 passed (2.8s)**, offline, Ortoni HTML written
+- `python -m pytest frontend/tests -q` → **56 passed** (determinism, no invented status codes,
+  no secret literals, overwrite guard, preflight degrades without tooling)
+- CI (`.github/workflows/ci.yml`) runs both jobs on push/PR to `main`, keeps the Ortoni report as an artifact
 
-Refactor the framework to support:
+## Engine status
 
-- MuleSoft APIs
-- Generic REST APIs
-- Future Salesforce APIs
-- Future UI integration
+| Engine | State | Report output |
+|---|---|---|
+| API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
+| UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
+| Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
+| Performance (k6) | executing | JSON summary only — **no HTML yet** |
+| Security (ZAP) | executing | `traditional-html` report per plan |
+| llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
+| AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
+| Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags) | n/a until scratch org |
+| Agentforce | **assets-only** — spec format proven valid (`sf agent test create --preview` parses it; failed only at org level) | n/a until Agentforce org |
 
-## Design Principles
+Preflight is measured, not assumed: `adb devices`, `mobilecli devices`, k6/ZAP on disk
+(including macOS `.app` bundles `which` can't see), `sf org list`, `AGENT_ENDPOINT`.
 
-- Reusable components
-- Generic request execution
-- Centralized authentication
-- Environment-driven configuration
-- Excel-driven test data
-- Minimal code duplication
+## Run it
 
-## Current Structure
+```bash
+# Framework suite (offline, deterministic)
+npm ci && cp .env.example .env
+npx cross-env ENVIRONMENT=dev playwright test          # 137 passed, ~3s
 
-src/
-tests/
-testdata/
-reports/
+# Studio engine suite
+cd frontend && python3 -m venv .venv && . .venv/bin/activate
+pip install flask openpyxl pyyaml pytest
+python -m pytest tests -q                              # 56 passed
 
-## Future Enhancements
+# Studio UI (AGENT_ENDPOINT makes the AI engine runnable)
+AGENT_ENDPOINT=http://127.0.0.1:8901/chat python3 app.py   # -> http://127.0.0.1:5050
+node ../test-data/fixtures/agent-server.mjs 8901           # offline fixture agent
 
-- Dynamic payload generation
-- Frontend UI
-- AI-assisted test generation
+# Mobile: Mobilewright drives devices directly — no Appium server
+~/Library/Android/sdk/emulator/emulator -avd Pixel_7 -no-snapshot-load -no-audio -no-boot-anim
+xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 0.0.23 hangs)
+```
 
-## Coding Standards
+## Hard-won constraints — do not relearn these
 
-- Use TypeScript interfaces
-- Use async/await
-- Avoid hardcoded values
-- Keep business logic separate from tests
+- **iOS runs have a 180s timeout floor** (`IOS_TIMEOUT_FLOOR_MS`): cold runs download the
+  devicekit agent and install an XCUITest runner. Measured on Xcode 26.6; do not "optimize" it away.
+- **`@mobilewright/test` bundles its own `@playwright/test`** — it collides with the repo's copy,
+  so the Mobile engine emits a self-contained workspace (own package.json + config + specs).
+- **garak resolves a relative `report_dir` against XDG data home**, and `report_dir` is not a CLI
+  flag. The engine writes a config YAML with an absolute `report_dir` at run time. Don't revert to
+  `--report_prefix`-only.
+- **The five backend security findings from the RAMS audit are fixed** (`f605f47`: arbitrary file
+  read, containment bypass, CSRF→RCE, Windows command injection, orphaned stops). Keep it that way —
+  run `pytest frontend/tests` after touching `app.py`.
+- **Engines register by import** in `frontend/engines/__init__.py`. Adding a capability = one module
+  implementing the `base.py` contract + one import line. Nothing else changes.
+- **The overwrite guard** (`WouldClobber`) stops a regenerate from destroying hand-edited tests.
+  Never bypass it silently.
+
+## Outstanding (in order)
+
+1. **Salesforce scratch org**: Dev Hub toggle at Setup → Dev Hub is still OFF in
+   `momentum-ability-7285` (`vuyani@potstrategy.com`, alias `TestHubDevHub`) — must turn blue, then
+   `sf org login web --set-default-dev-hub` and `sf org create scratch -f config/afdx-scratch-def.json`.
+   Unlocks Salesforce, probably Agentforce. Details in `SESSION-HANDOFF.md`.
+2. **HTML report for the k6 engine** — it writes a JSON summary only; every other executing engine
+   has a human-readable report.
+3. **PR `vijayaraghavan_branch` → `main` on `testhub-sa`** — purely additive (3 files), UI engine
+   passes 5/5 against it; draft body in `docs/sf-merge-pr-draft.md`.
+4. **Repo transfer to `testhub-sa`** once the token has org access (it's under Pot05Labs as a workaround).
+
+## Coding standards
+
+- TypeScript interfaces, async/await, no hardcoded values or secrets — everything env-driven
+  (`.env.<env>`, placeholders in `.env.example`)
+- Business logic stays out of test specs; test data lives in Excel/YAML/JSON keyed by test title
+- Engines must stay honest: `can_execute` only when the machine can actually deliver, and
+  preflight degrades with a message rather than raising
