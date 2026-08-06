@@ -28,7 +28,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
 | Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
-| Performance (k6) | executing | JSON summary only — **no HTML yet** |
+| Performance (k6) | executing | JSON summary + self-contained HTML report (rendered inline by the emitted script) |
 | Security (ZAP) | executing | `traditional-html` report per plan |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
@@ -82,11 +82,21 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
    `momentum-ability-7285` (`vuyani@potstrategy.com`, alias `TestHubDevHub`) — must turn blue, then
    `sf org login web --set-default-dev-hub` and `sf org create scratch -f config/afdx-scratch-def.json`.
    Unlocks Salesforce, probably Agentforce. Details in `SESSION-HANDOFF.md`.
-2. **HTML report for the k6 engine** — it writes a JSON summary only; every other executing engine
-   has a human-readable report.
-3. **PR `vijayaraghavan_branch` → `main` on `testhub-sa`** — purely additive (3 files), UI engine
+2. **PR `vijayaraghavan_branch` → `main` on `testhub-sa`** — purely additive (3 files), UI engine
    passes 5/5 against it; draft body in `docs/sf-merge-pr-draft.md`.
-4. **Repo transfer to `testhub-sa`** once the token has org access (it's under Pot05Labs as a workaround).
+3. **Repo transfer to `testhub-sa`** once the token has org access (it's under Pot05Labs as a workaround).
+4. **Fixture agent guardrail coverage** — `test-data/fixtures/agent-server.mjs` guards 7 attack
+   patterns while the AI engine's suite now carries the 36-seed corpus, so 33 adversarial cases
+   honestly fail against the fixture. Do NOT widen the fixture's refusal list to match the
+   assertions (that makes them unfalsifiable again); extend its guardrail semantics for real, or
+   run against a genuinely guarded agent.
+
+## Sample packs
+
+`samples/generated/` — one Studio-generated asset set per capability (all eight).
+`samples/reports/` — real run evidence, one HTML report per executable capability, with an
+`index.html` cover page; Salesforce/Agentforce carry honest READMEs instead of reports.
+All produced by actual local runs on 2026-08-06/07 — regenerate rather than hand-edit.
 
 ## Coding standards
 
