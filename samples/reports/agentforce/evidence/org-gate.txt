@@ -1,0 +1,37 @@
+Agentforce engine — live org evidence, 2026-08-07
+Org: AfdxLive (scratch, created from config/afdx-scratch-def.json against StudioDevHub)
+Features requested and ACCEPTED by org creation: Einstein1AIPlatform,
+agentPlatformSettings.enableAgentPlatform, einsteinGptSettings.enableEinsteinGptPlatform
+
+$ sf org create scratch --definition-file config/afdx-scratch-def.json --alias AfdxLive \
+    --target-dev-hub StudioDevHub --duration-days 7
+  Your scratch org is ready.   OrgId 00DEm00000UouhP
+
+$ sf data query -q "SELECT Id FROM AiEvaluationDefinition LIMIT 1" --target-org AfdxLive
+  ERROR: sObject type 'AiEvaluationDefinition' is not supported.
+
+$ sf data query -q "SELECT Id, DeveloperName FROM BotDefinition LIMIT 10" --target-org AfdxLive
+  Total number of records retrieved: 0.
+
+$ sf agent test list --target-org AfdxLive
+  (empty table — no agent tests exist)
+
+CONCLUSION: the scratch-org definition's Einstein features are accepted at creation, but the
+org still exposes no AiEvaluationDefinition object and ships no agent (BotDefinition). The gate
+is therefore NOT the Dev Hub toggle (that is resolved — scratch orgs create fine) but Agentforce
+provisioning itself: an agent must exist in the org before a test can target it, and the
+Testing Center object must be available. See preview-metadata-AfdxLive.txt for proof that the
+Studio-generated spec is accepted by the CLI and renders correct org-ready metadata.
+
+FINAL, DEFINITIVE GATE (real deploy attempt, not preview):
+
+$ sf agent test create --spec service-agent.agentforce-test.yaml \
+    --api-name Service_Agent_TestHub --target-org AfdxLive
+  status 4  DeploymentFailed
+  "Deployment failed: BotVersion not found, please make sure the bot is deployed
+   and has at least one version"
+
+This is the whole story: our spec is valid, the CLI accepts it, the deployment reaches the
+org, and it fails ONLY because the org contains no deployed Agentforce agent to test against.
+The remaining work is building/deploying an actual agent (Service_Agent) — a Salesforce
+configuration task, not a framework gap.

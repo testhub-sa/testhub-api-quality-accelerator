@@ -1,6 +1,6 @@
 node_modules/
 test-results/
-reports/
+/reports/
 logs/
 .token-cache.json
 .env
@@ -11,11 +11,14 @@ frontend/.venv/
 frontend/drafts/
 frontend/__pycache__/
 ortoni-report*/
-perf/
-security/
-mobile/
-agentforce/
-ai-agentic/
-force-app/
+# Anchored with a leading slash on purpose. These are the Studio's default OUTPUT
+# directories at the repo root; as bare patterns they also matched any nested dir
+# of the same name, which silently excluded most of samples/ from version control.
+/perf/
+/security/
+/mobile/
+/agentforce/
+/ai-agentic/
+/force-app/
 *.pyc
 .DS_Store
