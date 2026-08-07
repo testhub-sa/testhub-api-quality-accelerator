@@ -32,8 +32,8 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | Security (ZAP) | executing | `traditional-html` report per plan |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
-| Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags) | n/a until scratch org |
-| Agentforce | **assets-only** — spec format proven valid (`sf agent test create --preview` parses it; failed only at org level) | n/a until Agentforce org |
+| Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags); needs the accelerator repo to run, plus a scratch-org login credential | n/a until a UI login runs |
+| Agentforce | **assets-only** — proven live 2026-08-07: spec renders valid `AiEvaluationDefinition` via `--preview`, real deploy reaches the org and fails only with "BotVersion not found" (no agent exists to test) | n/a until an agent is deployed |
 
 Preflight is measured, not assumed: `adb devices`, `mobilecli devices`, k6/ZAP on disk
 (including macOS `.app` bundles `which` can't see), `sf org list`, `AGENT_ENDPOINT`.
@@ -78,10 +78,16 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
 
 ## Outstanding (in order)
 
-1. **Salesforce scratch org**: Dev Hub toggle at Setup → Dev Hub is still OFF in
-   `momentum-ability-7285` (`vuyani@potstrategy.com`, alias `TestHubDevHub`) — must turn blue, then
-   `sf org login web --set-default-dev-hub` and `sf org create scratch -f config/afdx-scratch-def.json`.
-   Unlocks Salesforce, probably Agentforce. Details in `SESSION-HANDOFF.md`.
+1. **Salesforce/Agentforce execution.** The Dev Hub blocker in `SESSION-HANDOFF.md` is RESOLVED —
+   `StudioDevHub` (`vuyani.3868b56cdc02@agentforce.com`) creates scratch orgs fine, and both
+   `AgentforceDev` and `AfdxLive` exist. Two distinct gates remain:
+   - *Salesforce UI*: the generated spec runs inside the **accelerator repo** (it imports
+     `sfFixtures`/page objects that live there, not here) and its `LoginPage` needs a
+     username/password — so a scratch-org login credential must be provisioned by the org owner.
+   - *Agentforce*: needs an actual agent deployed in the org. Proven 2026-08-07: the spec is valid
+     and the deploy fails only with `BotVersion not found`. See `samples/reports/agentforce/evidence/`.
+   - Note `sfdx-project.json` declares a `force-app` package dir that did not exist; it must be
+     present (even empty) or every `sf org create scratch` fails with `MissingPackageDirectoryError`.
 2. **PR `vijayaraghavan_branch` → `main` on `testhub-sa`** — purely additive (3 files), UI engine
    passes 5/5 against it; draft body in `docs/sf-merge-pr-draft.md`.
 3. **Repo transfer to `testhub-sa`** once the token has org access (it's under Pot05Labs as a workaround).
