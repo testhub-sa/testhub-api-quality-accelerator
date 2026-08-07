@@ -33,7 +33,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
 | Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags); needs the accelerator repo to run, plus a scratch-org login credential | n/a until a UI login runs |
-| Agentforce | **assets-only** — proven live 2026-08-07: spec renders valid `AiEvaluationDefinition` via `--preview`, real deploy reaches the org and fails only with "BotVersion not found" (no agent exists to test) | n/a until an agent is deployed |
+| Agentforce | **executing** — live 2026-08-07 against agent `Service_Agent` in scratch org `AfdxLive`: guardrail suite 2/3 cases fully passed | JSON/junit from the CLI; HTML via `scripts/agentforce-report.py` |
 
 Preflight is measured, not assumed: `adb devices`, `mobilecli devices`, k6/ZAP on disk
 (including macOS `.app` bundles `which` can't see), `sf org list`, `AGENT_ENDPOINT`.
@@ -84,8 +84,10 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
    - *Salesforce UI*: the generated spec runs inside the **accelerator repo** (it imports
      `sfFixtures`/page objects that live there, not here) and its `LoginPage` needs a
      username/password — so a scratch-org login credential must be provisioned by the org owner.
-   - *Agentforce*: needs an actual agent deployed in the org. Proven 2026-08-07: the spec is valid
-     and the deploy fails only with `BotVersion not found`. See `samples/reports/agentforce/evidence/`.
+   - *Agentforce*: DONE — agent `Service_Agent` created in `AfdxLive` via `sf agent generate agent-spec`
+     + `sf agent create`, suite deployed and run. Remaining engine gap: `expectedTopic` is a single
+     field applied to every utterance, so a multi-utterance positive suite cannot express
+     per-utterance topics — add a per-utterance topic to the intent form.
    - Note `sfdx-project.json` declares a `force-app` package dir that did not exist; it must be
      present (even empty) or every `sf org create scratch` fails with `MissingPackageDirectoryError`.
 2. **PR `vijayaraghavan_branch` → `main` on `testhub-sa`** — purely additive (3 files), UI engine

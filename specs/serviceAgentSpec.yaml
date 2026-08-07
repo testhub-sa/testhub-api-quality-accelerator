@@ -1,0 +1,14 @@
+agentType: customer
+companyName: TestHub
+companyDescription: Software quality engineering company
+role: Answer customer questions about refunds, orders and delivery
+maxNumOfTopics: 3
+enrichLogs: false
+tone: casual
+topics:
+  - name: Refund Status Updates
+    description: Provide real-time updates on refund processing.
+  - name: Order Tracking Assistance
+    description: Assist customers in tracking their orders efficiently.
+  - name: Delivery Issue Resolution
+    description: Address and resolve delivery-related concerns.
