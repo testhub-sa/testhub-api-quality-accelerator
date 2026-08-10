@@ -1,0 +1,363 @@
+"""
+TestHub Automation Studio — Contract & Requirements Assurance engine.
+
+Every other engine in this repo turns intent into tests. This one asks whether
+the intent is sound enough to test at all, and that inversion is the point.
+
+The failure it exists to prevent: a suite generated from the API design artifact
+(RAML/OpenAPI) inherits the designer's mistakes. Every test passes, the report
+is green, and the API still does not do what the business asked for — because
+the design was the oracle, and the design was wrong. A green suite built on a
+bad oracle is worse than no suite, because it is trusted.
+
+So the oracle here is the REQUIREMENT (the C4E specification / Service Technical
+Document), and the design artifact is a candidate to be validated against it.
+Four things can be true of any field:
+
+    covered     required by the business and correctly declared in the design
+    gap         required by the business, absent from the design
+    conflict    present in both, but they disagree (optionality, type)
+    undeclared  in the design, traceable to no requirement
+
+The last three are not test cases. They are QUERIES — questions someone must
+answer before automation is honest work. This engine emits them as a standard
+query log, and computes requirement coverage rather than estimating it, so
+"the STD gives us 55% of what we need" becomes a number per API instead of a
+recollection.
+
+Deliberately dependency-free: CI installs flask/openpyxl/pytest only, so the
+design artifact is read with a tolerant indentation scanner rather than a YAML
+parser. It handles the RAML 1.0 and OpenAPI shapes the team actually writes;
+anything it cannot read is reported as unreadable rather than silently treated
+as an empty contract, which would score every requirement as a gap.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from .base import Assets, Row, field, register, section
+
+# One query log row per non-covered field. Severity drives the order a reviewer
+# works through them: a conflict is worse than a gap, because a gap is visible
+# and a conflict looks like agreement.
+SEVERITY = {'conflict': 1, 'gap': 2, 'undeclared': 3, 'covered': 9}
+
+_TRUE = {'true', 'yes', 'required', 'mandatory', 'y', '1'}
+
+
+def _lines(raw) -> list[str]:
+    return [ln.strip() for ln in str(raw or '').splitlines() if ln.strip()]
+
+
+def _js(s) -> str:
+    return json.dumps(str(s))
+
+
+def _safe(s: str) -> str:
+    return ''.join(c for c in str(s or '').strip() if c.isalnum() or c in '-_') or 'asset'
+
+
+def parse_requirements(raw) -> list[dict]:
+    """`field | mandatory|optional | type | business rule` -> requirement rows.
+
+    Only the field name is compulsory; the rest degrade sensibly, because a
+    half-specified requirement is exactly the input this engine exists to
+    handle. A requirement with no stated optionality is itself a query.
+    """
+    out = []
+    for line in _lines(raw):
+        parts = [p.strip() for p in line.split('|')]
+        name = parts[0]
+        if not name or name.startswith('#'):
+            continue
+        stated = parts[1].lower() if len(parts) > 1 and parts[1] else ''
+        out.append({
+            'field': name,
+            'mandatory': stated in _TRUE if stated else None,   # None = unstated
+            'type': (parts[2].strip().lower() if len(parts) > 2 and parts[2] else ''),
+            'rule': (parts[3] if len(parts) > 3 else ''),
+        })
+    return out
+
+
+def parse_design(raw) -> tuple[dict[str, dict], str]:
+    """Extract declared fields from a RAML/OpenAPI fragment.
+
+    Returns (fields, note). `note` is non-empty when nothing could be read —
+    the caller must surface that rather than proceeding, because an unreadable
+    artifact and an empty artifact produce identical gap counts and mean
+    completely different things.
+
+    Handles the two shapes in real use:
+
+        properties:              # RAML 1.0 and OpenAPI both
+          accountNumber:
+            type: string
+            required: true       # RAML style
+
+        required:                # OpenAPI style, a sibling list
+          - accountNumber
+    """
+    text = str(raw or '')
+    if not text.strip():
+        return {}, 'No design artifact supplied.'
+
+    fields: dict[str, dict] = {}
+    required_list: set[str] = set()
+    in_properties = False
+    in_required_list = False
+    prop_indent = None
+    current = None
+
+    for line in text.splitlines():
+        if not line.strip() or line.strip().startswith('#'):
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+
+        if re.match(r'^required\s*:\s*$', stripped):
+            in_required_list, in_properties = True, False
+            continue
+        if in_required_list:
+            item = re.match(r'^-\s*(.+?)\s*$', stripped)
+            if item:
+                required_list.add(item.group(1).strip().strip('"\''))
+                continue
+            in_required_list = False
+
+        if re.match(r'^properties\s*:\s*$', stripped):
+            in_properties, prop_indent, current = True, indent, None
+            continue
+
+        if in_properties:
+            if indent <= prop_indent:
+                in_properties = False
+            else:
+                key = re.match(r'^([A-Za-z_][\w\-]*)\s*:\s*$', stripped)
+                if key and (current is None or indent <= current[1]):
+                    name = key.group(1)
+                    fields[name] = {'field': name, 'declaredRequired': None, 'type': ''}
+                    current = (name, indent)
+                    continue
+                if current:
+                    kv = re.match(r'^(type|required)\s*:\s*(.+?)\s*$', stripped)
+                    if kv:
+                        prop, value = kv.group(1), kv.group(2).strip().strip('"\'')
+                        if prop == 'type':
+                            fields[current[0]]['type'] = value.lower()
+                        else:
+                            fields[current[0]]['declaredRequired'] = value.lower() in _TRUE
+
+    for name in required_list:
+        if name in fields:
+            fields[name]['declaredRequired'] = True
+
+    if not fields:
+        return {}, ('Design artifact supplied but no fields could be read from it. '
+                    'Expected a `properties:` block (RAML 1.0 or OpenAPI). Treating this '
+                    'as unreadable rather than empty — an unreadable artifact and a '
+                    'contract with no fields score identically and mean different things.')
+    return fields, ''
+
+
+class ContractFirstEngine:
+    id = 'contract'
+    title = 'Contract & Requirements Assurance'
+    emits_assets = True
+    can_execute = False        # emits a query log + contract suite; the suite runs via the API engine
+
+    def preflight(self) -> tuple[bool, str]:
+        return True, ('Compares the design artifact against the stated requirement and emits a '
+                      'query log plus a contract suite. Runs offline — no endpoint needed until '
+                      'the designers publish a mock.')
+
+    def schema(self):
+        return [
+            section('Identity', [
+                field('assetName', 'Asset Name', required=True, placeholder='accounts'),
+                field('serviceName', 'Service Name', required=True, placeholder='retail-banking'),
+                field('requirementRef', 'Requirement reference', width='full', required=True,
+                      placeholder='C4E Confluence — Accounts API v2 §4.1 / STD-1042',
+                      hint='Where the SOURCE OF TRUTH lives. Not the RAML.'),
+            ]),
+            section('Mandatory requirements — from the specification, not the RAML', [
+                field('requirements', 'Requirements', 'textarea', width='full', required=True,
+                      placeholder=('accountNumber | mandatory | string | 11 digits, matches customer record\n'
+                                   'balance | mandatory | number | ZAR, 2 decimal places\n'
+                                   'nickname | optional | string |'),
+                      hint='One per line:  field | mandatory|optional | type | business rule. '
+                           'Leave optionality blank if the spec does not say — that becomes a query.'),
+            ], note='This is the oracle. If it is thin, the query log will say so — that is the '
+                    'engine working, not failing.'),
+            section('Design artifact — the candidate to validate', [
+                field('designArtifact', 'RAML / OpenAPI fragment', 'textarea', width='full',
+                      placeholder=('properties:\n'
+                                   '  accountNumber:\n'
+                                   '    type: string\n'
+                                   '    required: true\n'
+                                   '  balance:\n'
+                                   '    type: number'),
+                      hint='Paste the response body schema. Read as a candidate, never as the oracle.'),
+                field('mockEndpoint', 'Mock endpoint (when published)', width='full',
+                      placeholder='https://mocksvc.mulesoft.com/.../accounts',
+                      hint='Optional. Scripts are written before the mock exists so they run the '
+                           'moment it does.'),
+            ]),
+        ]
+
+    def build_matrix(self, cfg: dict) -> list[Row]:
+        requirements = parse_requirements(cfg.get('requirements'))
+        if not requirements:
+            raise ValueError('At least one requirement is needed — the specification is the oracle.')
+        declared, note = parse_design(cfg.get('designArtifact'))
+
+        rows: list[Row] = []
+        seen = set()
+        for req in requirements:
+            name = req['field']
+            seen.add(name)
+            design = declared.get(name)
+            if design is None:
+                kind, detail = 'gap', 'Required by the specification; absent from the design artifact.'
+            else:
+                mismatches = []
+                if req['mandatory'] is True and design['declaredRequired'] is False:
+                    mismatches.append('specification says mandatory, design declares it optional')
+                if req['mandatory'] is None:
+                    mismatches.append('specification does not state whether this is mandatory')
+                if req['type'] and design['type'] and req['type'] != design['type']:
+                    mismatches.append(f"type differs — specification {req['type']}, design {design['type']}")
+                if mismatches:
+                    kind, detail = 'conflict', '; '.join(mismatches)
+                else:
+                    kind, detail = 'covered', 'Design matches the specification.'
+            rows.append(Row(name=name, kind=kind, detail=detail, data={**req, 'design': design}))
+
+        # Fields the designer invented. Each is a question: either the spec is
+        # incomplete or the design has scope nobody asked for. Both need answering.
+        for name, design in sorted(declared.items()):
+            if name in seen:
+                continue
+            rows.append(Row(
+                name=name, kind='undeclared',
+                detail='Declared in the design artifact; traceable to no stated requirement.',
+                data={'field': name, 'mandatory': None, 'type': design['type'],
+                      'rule': '', 'design': design}))
+
+        if note:
+            rows.append(Row(name='(design artifact)', kind='unreadable', detail=note,
+                            data={'field': '(design artifact)', 'design': None}))
+        return sorted(rows, key=lambda r: (SEVERITY.get(r.kind, 5), r.name))
+
+    def render(self, cfg: dict, rows: list[Row]) -> Assets:
+        asset, service = _safe(cfg.get('assetName')), _safe(cfg.get('serviceName'))
+        out = Path((cfg.get('paths') or {}).get('contract') or 'contract')
+        ref = str(cfg.get('requirementRef') or '(not supplied)')
+
+        covered = [r for r in rows if r.kind == 'covered']
+        queries = [r for r in rows if r.kind in ('gap', 'conflict', 'undeclared')]
+        testable = [r for r in rows if r.kind in ('covered', 'conflict')]
+        total = len(covered) + len([r for r in rows if r.kind in ('gap', 'conflict')])
+        coverage = round(100.0 * len(covered) / total, 1) if total else 0.0
+
+        # ── query log ──────────────────────────────────────────────────────
+        Q = [f'# Requirements query log — {asset} ({service})', '',
+             '<!-- GENERATED by TestHub Automation Studio. Regenerate rather than hand-edit. -->', '',
+             f'**Source of truth:** {ref}  ',
+             f'**Requirement coverage:** {coverage}% — {len(covered)} of {total} stated requirements '
+             f'are correctly declared in the design artifact.', '',
+             'Every row below is a question that must be answered before a test derived from this '
+             'contract can be trusted. Automating around them produces a green suite over an '
+             'unverified requirement.', '',
+             '| # | Field | Query | Detail | Owner | Status |',
+             '|---|---|---|---|---|---|']
+        for i, r in enumerate(queries, 1):
+            detail = r.detail.replace('|', '\\|')
+            Q.append(f'| Q{i:03d} | `{r.name}` | {r.kind} | {detail} |  | open |')
+        if not queries:
+            Q.append('| — | — | — | No open queries: every stated requirement is correctly declared. |  |  |')
+        Q += ['', '## How to read this', '',
+              '- **gap** — the business asked for it and the design does not have it. The design changes.',
+              '- **conflict** — both mention it and disagree. The most dangerous row here, because it '
+              'looks like agreement until a test asserts the wrong side.',
+              '- **undeclared** — the design has it and no requirement asked for it. Either the '
+              'specification is incomplete or the design has grown scope. Both are worth knowing.', '',
+              '## What was NOT checked', '',
+              'This compares stated requirements against a declared contract. It cannot tell you a '
+              'requirement is *wrong*, only that the two artifacts disagree. Business-rule '
+              'correctness still needs a human who knows the domain.', '']
+        assets = Assets(rows=len(rows), sheet=f'{asset}Contract')
+        assets.add(out / f'{asset}-{service}.query-log.md', '\n'.join(Q))
+
+        # ── coverage, machine-readable ─────────────────────────────────────
+        assets.add(out / f'{asset}-{service}.coverage.json', json.dumps({
+            'note': 'GENERATED by TestHub Automation Studio',
+            'asset': asset, 'service': service, 'requirementRef': ref,
+            'requirementCoveragePercent': coverage,
+            'counts': {k: len([r for r in rows if r.kind == k])
+                       for k in ('covered', 'gap', 'conflict', 'undeclared', 'unreadable')},
+            'openQueries': [{'id': f'Q{i:03d}', 'field': r.name, 'type': r.kind, 'detail': r.detail}
+                            for i, r in enumerate(queries, 1)],
+        }, indent=2) + '\n')
+
+        # ── contract suite ─────────────────────────────────────────────────
+        endpoint = str(cfg.get('mockEndpoint') or '').strip()
+        S = ["import { test, expect } from '@playwright/test';", '',
+             '/**', f' * {asset} — contract assurance ({service})', ' *',
+             ' * GENERATED by TestHub Automation Studio.', ' *',
+             f' * Asserts the response against the SPECIFICATION ({ref}),',
+             ' * not against the design artifact. Where the two disagree the specification wins —',
+             ' * that is the whole point, and it is why a passing run here means something a',
+             ' * schema-validation run does not.', ' *',
+             ' * Written before the mock exists so it runs the moment the designers publish one.',
+             ' */', '',
+             f'const ENDPOINT = process.env.CONTRACT_ENDPOINT ?? {_js(endpoint)};', '',
+             "test.describe('" + f'{asset} contract' + "', () => {", '',
+             '  test.skip(!ENDPOINT, "Set CONTRACT_ENDPOINT (or supply a mock endpoint) to run.");', '',
+             '  test("contract matches the specification", async ({ request }) => {',
+             '    const res = await request.get(ENDPOINT);',
+             '    expect(res.ok(), `endpoint did not respond OK: ${res.status()}`).toBeTruthy();',
+             '    const body = await res.json();',
+             '    const record = Array.isArray(body) ? body[0] : (body.data ?? body);', '']
+        for r in testable:
+            if r.data.get('mandatory') is True:
+                S.append(f'    expect(record, {_js(f"{r.name}: mandatory per specification")})'
+                         f'.toHaveProperty({_js(r.name)});')
+        for r in testable:
+            if r.data.get('mandatory') is True and r.data.get('type') in ('string', 'number', 'boolean'):
+                S.append(f'    if (record[{_js(r.name)}] !== undefined) '
+                         f'expect(typeof record[{_js(r.name)}], {_js(f"{r.name}: type per specification")})'
+                         f'.toBe({_js(r.data["type"])});')
+        S += ['  });', '']
+
+        # A gap must not simply vanish from the suite. If a specification-mandated
+        # field is missing from the design, dropping it leaves a green report that
+        # reads as "all requirements met". test.fixme keeps it visible as pending
+        # work in the same report the sign-off meeting looks at.
+        gaps = [r for r in rows if r.kind == 'gap']
+        if gaps:
+            S += ['  // Specification-mandated fields the design artifact does not declare.',
+                  '  // Pending, not passing — a missing requirement must be visible in the report,',
+                  '  // not absent from it.']
+            for r in gaps:
+                S.append(f'  test.fixme({_js(f"{r.name}: required by specification, absent from design")},'
+                         f' async () => {{}});')
+            S.append('')
+
+        conflicts = [r for r in rows if r.kind == 'conflict']
+        if conflicts:
+            S += ['  // Fields the specification and the design artifact disagree about. Asserted',
+                  '  // against the SPECIFICATION on purpose: if the implementation followed the',
+                  '  // design instead, this test is how that surfaces — loudly, before sign-off.']
+            for r in conflicts:
+                S.append(f'  // Q · {r.name} — {r.detail}')
+            S.append('')
+        S += ['});', '']
+        assets.add(out / f'{asset}-{service}.contract.spec.ts', '\n'.join(S))
+        return assets
+
+
+engine = register(ContractFirstEngine())

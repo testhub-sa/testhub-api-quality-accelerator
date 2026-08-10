@@ -116,8 +116,12 @@ def test_every_engine_marks_what_it_writes(tmp_path):
 
     PATHS = {k: str(tmp_path) for k in
              ('spec', 'mobile', 'perf', 'security', 'agentforce', 'aiData',
-              'llmsec', 'sfSpec', 'sfData', 'data', 'ui')}
+              'llmsec', 'sfSpec', 'sfData', 'data', 'ui', 'contract')}
     CFG = {
+        'contract': {'assetName': 'a', 'serviceName': 's', 'requirementRef': 'STD-1',
+                     'requirements': 'accountNumber | mandatory | string | 11 digits',
+                     'designArtifact': 'properties:\n  accountNumber:\n    type: string\n'
+                                       '    required: true'},
         'af': {'assetName': 'a', 'agentApiName': 'A', 'utterances': 'hi => Topic'},
         'ai': {'assetName': 'a', 'endpointEnvVar': 'AGENT_ENDPOINT', 'cases': 'hi => hello'},
         'llmsec': {'assetName': 'a', 'serviceName': 's', 'modelName': 'llama3.2:3b'},

@@ -11,6 +11,7 @@ from .base import (Assets, Row, WouldClobber, catalog, field, get, register,  # 
 # Registration happens on import. Each engine declares its own honest
 # emits_assets / can_execute, so the rail can never claim a capability the
 # machine cannot actually deliver.
+from . import contract_first   # noqa: F401,E402  (requirements assurance — validates the oracle)
 from . import ui_playwright    # noqa: F401,E402
 from . import salesforce       # noqa: F401,E402
 from . import mobile_mobilewright  # noqa: F401,E402

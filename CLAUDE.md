@@ -25,6 +25,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 
 | Engine | State | Report output |
 |---|---|---|
+| Contract & Requirements Assurance | assets — validates the ORACLE: diffs the specification against the RAML/OpenAPI, emits a query log + computed requirement coverage + a contract suite | query-log.md, coverage.json |
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
 | Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
