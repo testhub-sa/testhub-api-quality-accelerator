@@ -157,10 +157,12 @@ def parse_design(raw) -> tuple[dict[str, dict], str]:
             fields[name]['declaredRequired'] = True
 
     if not fields:
-        return {}, ('Design artifact supplied but no fields could be read from it. '
-                    'Expected a `properties:` block (RAML 1.0 or OpenAPI). Treating this '
-                    'as unreadable rather than empty — an unreadable artifact and a '
-                    'contract with no fields score identically and mean different things.')
+        return {}, ('Design artifact supplied but no fields could be read from it. Expected a '
+                    '`properties:` block (RAML 1.0 or OpenAPI). A C4E root RAML resolves its types '
+                    'through `!include` and carries none inline — paste the DataType fragment it '
+                    'points at instead. Treating this as unreadable rather than empty: an '
+                    'unreadable artifact and a contract with no fields score identically and mean '
+                    'completely different things.')
     return fields, ''
 
 
@@ -207,7 +209,10 @@ class ContractFirstEngine:
                                    '    required: true\n'
                                    '  balance:\n'
                                    '    type: number'),
-                      hint='Paste the response body schema. Read as a candidate, never as the oracle.'),
+                      hint='Paste the response body schema — the RAML DataType fragment (the file a '
+                           '!include points at), not the root RAML. A C4E root RAML keeps its types '
+                           'in separate files, so pasting it yields nothing to compare and the '
+                           'engine will say so rather than scoring every field as a gap.'),
                 field('mockEndpoint', 'Mock endpoint (when published)', width='full',
                       placeholder='https://mocksvc.mulesoft.com/.../accounts',
                       hint='Optional. Scripts are written before the mock exists so they run the '
