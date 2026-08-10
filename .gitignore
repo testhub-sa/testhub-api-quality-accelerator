@@ -22,3 +22,14 @@ ortoni-report*/
 /force-app/
 *.pyc
 .DS_Store
+
+# Verification scratch. A stray gate spec under src/tests is COLLECTED by
+# Playwright, so committing one makes every CI run fire a real k6/ZAP/garak scan.
+src/tests/gate-verify/
+src/tests/*-verify/
+# Tool scan output. Regenerated on every run and large; the curated evidence
+# that is meant to be kept lives in samples/reports/.
+garak-runs/
+perf-summary-*.json
+perf-report-*.html
+zap-summary-*.json
