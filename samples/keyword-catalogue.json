@@ -741,5 +741,415 @@
       "status": "accelerator-only",
       "acceleratorName": "waitForSpinnerHidden"
     }
-  ]
+  ],
+  "targetVocabulary": {
+    "note": "Tier 2 \u2014 the business-readable layer from the team's Playwright_ReusableFunctions doc (Robot SeleniumLibrary naming). This is the deliverable; the primitive tiers below it already agree.",
+    "deliverable": 35,
+    "blocked": 11,
+    "primitivesToBuild": [
+      "closeTab",
+      "executeJavaScript",
+      "handleAlert",
+      "navigateBack",
+      "navigateForward",
+      "openNewTab",
+      "selectFrame",
+      "selectRadio",
+      "switchWindow",
+      "unselectFrame",
+      "waitForPageContains"
+    ],
+    "keywords": [
+      {
+        "keyword": "Close a selected tab",
+        "composesFrom": [
+          "closeTab"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "closeTab"
+        ]
+      },
+      {
+        "keyword": "Execute JavaScript",
+        "composesFrom": [
+          "executeJavaScript"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "executeJavaScript"
+        ]
+      },
+      {
+        "keyword": "Handle Alert",
+        "composesFrom": [
+          "handleAlert"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "handleAlert"
+        ]
+      },
+      {
+        "keyword": "Navigate Back",
+        "composesFrom": [
+          "navigateBack"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "navigateBack"
+        ]
+      },
+      {
+        "keyword": "Navigate Forward",
+        "composesFrom": [
+          "navigateForward"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "navigateForward"
+        ]
+      },
+      {
+        "keyword": "Open a link in a new tab",
+        "composesFrom": [
+          "openNewTab"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "openNewTab"
+        ]
+      },
+      {
+        "keyword": "Select Frame",
+        "composesFrom": [
+          "selectFrame"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "selectFrame"
+        ]
+      },
+      {
+        "keyword": "Select Radio Button",
+        "composesFrom": [
+          "selectRadio"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "selectRadio"
+        ]
+      },
+      {
+        "keyword": "Switch Window",
+        "composesFrom": [
+          "switchWindow"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "switchWindow"
+        ]
+      },
+      {
+        "keyword": "Unselect Frame",
+        "composesFrom": [
+          "unselectFrame"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "unselectFrame"
+        ]
+      },
+      {
+        "keyword": "Wait Until Page Contains",
+        "composesFrom": [
+          "waitForPageContains"
+        ],
+        "status": "needs-primitive",
+        "missingPrimitives": [
+          "waitForPageContains"
+        ]
+      },
+      {
+        "keyword": "Clear Element Text",
+        "composesFrom": [
+          "clear"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Click Button",
+        "composesFrom": [
+          "click"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Click Element",
+        "composesFrom": [
+          "click"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Click Link",
+        "composesFrom": [
+          "click"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Click Menu",
+        "composesFrom": [
+          "click"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Click Tab",
+        "composesFrom": [
+          "click"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Close All Browsers",
+        "composesFrom": [
+          "closeAllBrowsers"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Close Browser",
+        "composesFrom": [
+          "closeBrowser"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Close Current Window",
+        "composesFrom": [
+          "closeCurrentWindow"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Close the current tab",
+        "composesFrom": [
+          "closeCurrentWindow"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "DoubleClick",
+        "composesFrom": [
+          "doubleClick"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Element Should Be Visible",
+        "composesFrom": [
+          "verifyVisible"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Element Should Not Be Visible",
+        "composesFrom": [
+          "verifyHidden"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Get Current URL",
+        "composesFrom": [
+          "getCurrentUrl"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Get Element Attribute",
+        "composesFrom": [
+          "verifyAttribute"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Get Text",
+        "composesFrom": [
+          "getText"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Get Title",
+        "composesFrom": [
+          "getTitle"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Get Value",
+        "composesFrom": [
+          "getInputValue"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Go To URL",
+        "composesFrom": [
+          "goToURL"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Input Text",
+        "composesFrom": [
+          "fill"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Maximize Window",
+        "composesFrom": [
+          "maximizeWindow"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Minimize Window",
+        "composesFrom": [
+          "minimizeWindow"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "MouseHover",
+        "composesFrom": [
+          "hover"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Open Browser",
+        "composesFrom": [
+          "openBrowser"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Open URL",
+        "composesFrom": [
+          "openURL"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Press Keys",
+        "composesFrom": [
+          "pressKey"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Refresh Page",
+        "composesFrom": [
+          "refreshPage"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "RightClick",
+        "composesFrom": [
+          "rightClick"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Select Checkbox",
+        "composesFrom": [
+          "check"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Select From List By Label",
+        "composesFrom": [
+          "selectDropdown"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Select From List By Value",
+        "composesFrom": [
+          "selectDropdown"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Unselect Checkbox",
+        "composesFrom": [
+          "uncheck"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Verify the current URL",
+        "composesFrom": [
+          "verifyURL"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Verify the page title",
+        "composesFrom": [
+          "getTitle"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Wait Until Element Is Visible",
+        "composesFrom": [
+          "waitForVisible"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      }
+    ]
+  }
 }
