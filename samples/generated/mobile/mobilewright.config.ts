@@ -7,4 +7,20 @@ export default defineConfig({
   deviceName: /Pixel/,
   timeout: 30000,
   testDir: './tests',
+  // Ortoni is the team standard, and mobilewright runs on Playwright, so the
+  // reporter works here unchanged. Mobile then lands in the same report as
+  // every other suite instead of being the one capability read separately.
+  reporter: [
+    ['list'],
+    ['ortoni-report', {
+      open: 'never',
+      folderPath: 'ortoni-report',
+      filename: "settings-android-settings-mobile.html",
+      title: 'TestHub Automation Studio',
+      projectName: 'Mobile Automation',
+      testType: 'Mobile',
+      authorName: 'TestHub Automation Studio',
+      meta: { platform: "android", device: "Pixel" },
+    }],
+  ],
 });

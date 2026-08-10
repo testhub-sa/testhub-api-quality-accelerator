@@ -229,7 +229,7 @@ class MobileWrightEngine:
 
         assets = Assets(rows=len(rows), sheet=f'{asset}Mobile')
         assets.add(out / 'mobilewright.config.ts',
-                   self._config(platform, bundle, device, timeout))
+                   self._config(platform, bundle, device, timeout, asset, service))
         assets.add(out / 'package.json', self._package(asset))
         assets.add(out / 'tests' / f'{service}.test.ts',
                    self._spec(asset, service, bundle, expect_text, rows))
@@ -274,7 +274,7 @@ class MobileWrightEngine:
             ms = max(ms, cls.IOS_TIMEOUT_FLOOR_MS)
         return str(ms)
 
-    def _config(self, platform, bundle, device, timeout) -> str:
+    def _config(self, platform, bundle, device, timeout, asset, service) -> str:
         return '\n'.join([
             "import { defineConfig } from 'mobilewright';",
             '',
@@ -285,6 +285,22 @@ class MobileWrightEngine:
             f'  deviceName: /{_device_regex(device)}/,',
             f'  timeout: {int(timeout) if timeout.isdigit() else 30000},',
             "  testDir: './tests',",
+            '  // Ortoni is the team standard, and mobilewright runs on Playwright, so the',
+            '  // reporter works here unchanged. Mobile then lands in the same report as',
+            '  // every other suite instead of being the one capability read separately.',
+            '  reporter: [',
+            "    ['list'],",
+            "    ['ortoni-report', {",
+            "      open: 'never',",
+            "      folderPath: 'ortoni-report',",
+            f"      filename: {_js(f'{asset}-{service}-mobile.html')},",
+            "      title: 'TestHub Automation Studio',",
+            "      projectName: 'Mobile Automation',",
+            "      testType: 'Mobile',",
+            "      authorName: 'TestHub Automation Studio',",
+            "      meta: { platform: " + _js(platform) + ", device: " + _js(device) + " },",
+            '    }],',
+            '  ],',
             '});',
             '',
         ])
@@ -308,6 +324,9 @@ class MobileWrightEngine:
             'devDependencies': {
                 'mobilewright': '^0.0.52',
                 '@mobilewright/test': '^0.0.52',
+                # Pinned to the accelerator's version so a mobile report is the
+                # same artifact as every other one, not a lookalike.
+                'ortoni-report': '^4.0.8',
             },
         }, indent=2) + '\n'
 

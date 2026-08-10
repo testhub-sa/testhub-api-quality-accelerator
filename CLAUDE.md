@@ -28,9 +28,9 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | Contract & Requirements Assurance | assets — validates the ORACLE: diffs the SDD against the RAML/OpenAPI — success body, error envelope, and which statuses carry it (read from the trait, not retyped) | query-log.md, coverage.json |
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
-| Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
-| Performance (k6) | executing — smoke/load/stress/soak/spike, VUs, iterations, thresholds; Excel scenario matrix like the API framework | JSON summary + self-contained HTML report (rendered inline by the emitted script) |
-| Security (ZAP) | executing — **refuses to generate without an authorisation reference**; scope template in `docs/security-testing-scope.md` | `traditional-html` report per plan |
+| Mobile (Mobilewright) | executing — Android emulator + iOS simulator | **Ortoni**, configured in the workspace it emits |
+| Performance (k6) | executing — smoke/load/stress/soak/spike, VUs, iterations, thresholds; Excel scenario matrix like the API framework | **Ortoni** (via an emitted Playwright gate spec) + k6's own JSON and HTML |
+| Security (ZAP) | executing — **refuses to generate without an authorisation reference**; scope template in `docs/security-testing-scope.md` | **Ortoni** (via an emitted Playwright gate spec) + ZAP's own HTML/JSON |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
 | Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags); needs the accelerator repo to run, plus a scratch-org login credential | n/a until a UI login runs |
@@ -74,6 +74,13 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
   run `pytest frontend/tests` after touching `app.py`.
 - **Engines register by import** in `frontend/engines/__init__.py`. Adding a capability = one module
   implementing the `base.py` contract + one import line. Nothing else changes.
+- **Ortoni is the team's reporter, so every engine reports into it.** Playwright-based engines use it
+  directly. k6 and ZAP cannot — they are separate processes — so each emits a Playwright *gate spec*
+  that runs the tool, reads the summary the tool itself wrote, and asserts it as tests. One test per
+  threshold or rule: "performance passed" tells a reviewer nothing, "p95 < 800ms — passed" is a
+  sign-off statement. The tools' native reports are still written; the gate is the summary view.
+- **ZAP resolves relative paths against its own install directory**, not the working directory —
+  both the plan (pass it absolute) and `summaryFile` (search ZAP's home too, and clean up after).
 - **The overwrite guard** (`WouldClobber`) stops a regenerate from destroying hand-edited tests.
   Never bypass it silently.
 - **The Security engine refuses to generate without an authorisation reference.** An active scan is
