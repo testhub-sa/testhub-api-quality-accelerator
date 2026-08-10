@@ -25,7 +25,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 
 | Engine | State | Report output |
 |---|---|---|
-| Contract & Requirements Assurance | assets — validates the ORACLE: diffs the SDD against the RAML/OpenAPI (success body **and** error envelope), emits a query log + computed requirement coverage + a contract suite | query-log.md, coverage.json |
+| Contract & Requirements Assurance | assets — validates the ORACLE: diffs the SDD against the RAML/OpenAPI — success body, error envelope, and which statuses carry it (read from the trait, not retyped) | query-log.md, coverage.json |
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
 | Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
@@ -79,6 +79,10 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
 - **The Security engine refuses to generate without an authorisation reference.** An active scan is
   indistinguishable from an attack at the target end. Do not remove the check to unblock a demo —
   use `SELF-OWNED <system>` for a target you own.
+- **The contract engine reads RAML traits** for declared error statuses, and reconciles them against
+  what the SDD requires — a status in one and not the other is a query. Do not reintroduce a
+  hand-typed status list as the only source; retyping what is already written down is the
+  transcription error the engine exists to catch.
 - **Paste RAML DataType fragments, not root RAMLs.** A C4E root RAML resolves types through
   `!include` and carries none inline; the engine reports that as unreadable rather than scoring
   every field as a gap.

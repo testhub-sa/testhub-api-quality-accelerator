@@ -84,6 +84,74 @@ def parse_requirements(raw) -> list[dict]:
     return out
 
 
+_STATUS = re.compile(r"^['\"]?(\d{3})['\"]?\s*:\s*$")
+
+
+def parse_error_responses(raw) -> tuple[dict[str, str], str]:
+    """Extract declared response statuses, and the body type each carries, from
+    a RAML trait.
+
+    Which statuses return the error envelope is declared in a `traits:` block and
+    applied to methods with `is: [standardErrors]` — so an engine that asks the
+    tester to retype them is asking for the one thing already written down, and
+    inviting the transcription error the whole exercise exists to catch.
+
+    Reads all three shapes the team will paste:
+
+        traits:                    #%RAML 1.0 Trait      /accounts:
+          standardErrors:          responses:              get:
+            responses:               400:                    responses:
+              400:                     body:                   404:
+                body:                    application/json:       body:
+                  application/json:        type: Error             application/json:
+                    type: Error                                      type: Error
+
+    Returns (status -> body type, note). Success statuses are kept too: a 200
+    declared alongside the errors is how you tell a trait from a whole method.
+    """
+    text = str(raw or '')
+    if not text.strip():
+        return {}, ''
+
+    found: dict[str, str] = {}
+    in_responses = False
+    responses_indent = -1
+    current: tuple[str, int] | None = None
+
+    for line in text.splitlines():
+        if not line.strip() or line.strip().startswith('#'):
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+
+        if re.match(r'^responses\s*:\s*$', stripped):
+            in_responses, responses_indent, current = True, indent, None
+            continue
+        if not in_responses:
+            continue
+        # A sibling or shallower key ends the block — but not the status keys
+        # themselves, which sit one level in.
+        if indent <= responses_indent:
+            in_responses, current = False, None
+            continue
+
+        status = _STATUS.match(stripped)
+        if status and (current is None or indent <= current[1]):
+            found[status.group(1)] = ''
+            current = (status.group(1), indent)
+            continue
+        if current:
+            body_type = re.match(r'^type\s*:\s*(.+?)\s*$', stripped)
+            if body_type and not found[current[0]]:
+                found[current[0]] = body_type.group(1).strip().strip('"\'')
+
+    if not found:
+        return {}, ('Trait supplied but no response statuses could be read from it. Expected a '
+                    '`responses:` block with status keys. Treating this as unreadable rather than '
+                    'as a trait that declares no errors.')
+    return found, ''
+
+
 def parse_design(raw) -> tuple[dict[str, dict], str]:
     """Extract declared fields from a RAML/OpenAPI fragment.
 
@@ -215,9 +283,19 @@ class ContractFirstEngine:
                                    '    required: true'),
                       hint='The Error type the RAML !includes. Validated against the envelope above '
                            'exactly as the success body is validated against the requirements.'),
-                field('errorStatuses', 'Statuses that must carry it', default='400,404,500',
-                      hint='Comma-separated. RAML declares these in a trait, which this engine does '
-                           'not read — state them here so they are asserted rather than assumed.'),
+                field('errorStatuses', 'Statuses the SDD requires', default='400,404,500',
+                      hint='Comma-separated, from the SDD. Compared against what the trait actually '
+                           'declares — a disagreement is a query like any other.'),
+                field('errorTrait', 'RAML trait / responses block', 'textarea', width='full',
+                      placeholder=('responses:\n'
+                                   '  400:\n'
+                                   '    body:\n'
+                                   '      application/json:\n'
+                                   '        type: Error'),
+                      hint='Paste the trait that applies the error responses (or the method\'s own '
+                           'responses block). The statuses are read from it rather than retyped — '
+                           'retyping the one thing already written down invites the transcription '
+                           'error this engine exists to catch.'),
                 field('errorTrigger', 'Request that provokes an error', width='full',
                       placeholder='/v1/accounts/does-not-exist',
                       hint='Optional path or query that returns a non-2xx. Without it the error '
@@ -327,6 +405,32 @@ class ContractFirstEngine:
                         ('covered', 'Error type matches the SDD.')
                 rows.append(Row(name=f'error.{name}', kind=kind, detail=detail,
                                 data={**req, 'design': design, 'scope': 'error'}))
+            # Which statuses carry the envelope: what the SDD requires versus what
+            # the trait declares. Same four states as any other comparison.
+            declared_statuses, trait_note = parse_error_responses(cfg.get('errorTrait'))
+            stated = [s.strip() for s in str(cfg.get('errorStatuses') or '').split(',') if s.strip()]
+            if declared_statuses or stated:
+                error_types = {s for s, ty in declared_statuses.items()
+                               if not ty or 'error' in ty.lower() or int(s) >= 400}
+                for status in sorted(set(stated) | error_types):
+                    if status in stated and status in error_types:
+                        kind, detail = 'covered', 'Declared in the trait as the SDD requires.'
+                    elif status in stated:
+                        kind = 'gap' if declared_statuses else 'misplaced'
+                        detail = ('Required by the SDD; the trait does not declare it.'
+                                  if declared_statuses else
+                                  'No trait supplied, so this status is asserted on the SDD alone.')
+                    else:
+                        kind, detail = 'undeclared', ('Declared in the trait; the SDD does not '
+                                                      'require it. Either the SDD is thin or the '
+                                                      'API returns more than was asked for.')
+                    rows.append(Row(name=f'status.{status}', kind=kind, detail=detail,
+                                    data={'field': f'status.{status}', 'design': None,
+                                          'scope': 'error', 'status': status}))
+            if trait_note:
+                rows.append(Row(name='(error trait)', kind='unreadable', detail=trait_note,
+                                data={'field': '(error trait)', 'design': None, 'scope': 'error'}))
+
             if error_note and not error_declared:
                 rows.append(Row(name='(error artifact)', kind='unreadable', detail=error_note,
                                 data={'field': '(error artifact)', 'design': None, 'scope': 'error'}))
@@ -443,7 +547,11 @@ class ContractFirstEngine:
         # ── error contract ────────────────────────────────────────────────
         error_rows = [r for r in rows if (r.data or {}).get('scope') == 'error'
                       and r.kind in ('covered', 'conflict')]
-        statuses = [s.strip() for s in str(cfg.get('errorStatuses') or '').split(',') if s.strip()]
+        # Assert every status either side names. Dropping the ones only the trait
+        # declares would leave the API free to return an undocumented error shape.
+        statuses = sorted({str(r.data['status']) for r in rows
+                           if (r.data or {}).get('status') and r.kind != 'unreadable'}
+                          or {s.strip() for s in str(cfg.get('errorStatuses') or '').split(',') if s.strip()})
         trigger = str(cfg.get('errorTrigger') or '').strip()
 
         if error_rows:
@@ -473,9 +581,11 @@ class ContractFirstEngine:
                 # finding, and a green report that omits it hides one.
                 for r in rows:
                     if (r.data or {}).get('scope') == 'error' and r.kind == 'gap':
-                        fname = r.name.split('.', 1)[1]
-                        S.append(f'  test.fixme({_js(f"error.{fname}: required by the SDD envelope, "
-                                                     f"absent from the Error type")}, async () => {{}});')
+                        fname = r.name.split('.', 1)[1]      # 'error.x' or 'status.404'
+                        label = (f'status {fname}: required by the SDD, not declared in the trait'
+                                 if fname.isdigit() else
+                                 f'error.{fname}: required by the SDD envelope, absent from the Error type')
+                        S.append(f'  test.fixme({_js(label)}, async () => {{}});')
             else:
                 S += ['  // No error-provoking request was supplied, so these cannot run. Pending,',
                       '  // not skipped: an unverified error contract must be visible in the report.']
