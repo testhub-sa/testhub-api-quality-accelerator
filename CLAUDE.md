@@ -10,6 +10,9 @@ Governed test-asset generation and execution across eight capabilities. Two laye
    `can_execute`; the frontend renders any engine generically and previews come from
    `POST /api/preview` (the engine's own `build_matrix()` — never re-derive scenarios in JS).
 
+> **Before reversing anything here, read `docs/DECISIONS.md`** — it records why each choice was
+> made and what would change it, including two corrections worth not repeating.
+
 > Older docs may reference `TESTHUB_TASK_BRIEF.md`, `SPEC_GAP.md`, `docs/thabiso-spec.txt`
 > — those files are not in this repo. Start with this file, then `SESSION-HANDOFF.md`
 > (restart steps, org details), `TEAM-RUNBOOK.md`, `SETUP.md`, and `docs/`.
