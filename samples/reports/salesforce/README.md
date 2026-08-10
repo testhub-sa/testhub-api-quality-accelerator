@@ -1,7 +1,12 @@
-# Salesforce — engine proven, blocked on five accelerator defects
+# Salesforce — PASSING, after five fixes to the accelerator
 
 Run 2026-08-10 against live scratch org `AgentforceDev`, with a real Account record
 (`001cU00001145o8QAA` — Acme Corporation / Technology) seeded via the CLI.
+
+**Status 2026-08-10: the suite passes** — `Name: "Acme Corporation" ✓ · Industry: "Technology" ✓`,
+2 passed / 0 failed against a live scratch org, with the generated spec unmodified. The five
+accelerator defects below are fixed and handed over as a patch:
+`docs/salesforce-accelerator-lightning-fixes.patch` (+ `.md` write-up).
 
 **The Studio's Salesforce engine works.** The generated spec compiles, its imports resolve
 against the team's framework, it authenticates, it navigates to the correct record, and it drives
