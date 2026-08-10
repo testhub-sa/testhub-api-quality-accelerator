@@ -36,6 +36,12 @@ export const DEFAULT_TIMEOUT = 15_000;
 // implicit "current" target rather than an explicitly threaded handle.
 let activePage: Page | null = null;
 let activeFrame: FrameLocator | null = null;
+// The page a frame was selected against. A FrameLocator does not expose its own
+// page, so without this the frame outlives the tab it belongs to: activePage
+// detects the closed page and falls back, while every element lookup keeps
+// resolving into a dead frame and fails as a missing element rather than a
+// stale context.
+let activeFramePage: Page | null = null;
 
 /**
  * The page element keywords should resolve against — the switched tab if there
@@ -49,6 +55,10 @@ export function getActivePage(): Page {
 
 /** The frame element lookups are scoped to, or null for the top document. */
 export function getActiveFrame(): FrameLocator | null {
+  if (activeFrame && activeFramePage && activeFramePage.isClosed()) {
+    activeFrame = null;
+    activeFramePage = null;
+  }
   return activeFrame;
 }
 
@@ -56,6 +66,7 @@ export function getActiveFrame(): FrameLocator | null {
 export function resetContext(): void {
   activePage = null;
   activeFrame = null;
+  activeFramePage = null;
 }
 
 // ─── History ─────────────────────────────────────────────────────────────────
@@ -88,6 +99,7 @@ export async function openNewTab(url?: string): Promise<Page> {
   if (url) await page.goto(url);
   activePage = page;
   activeFrame = null;
+  activeFramePage = null;
   logger.info(`openNewTab → ${url ?? 'about:blank'} (${context.pages().length} tabs open)`);
   return page;
 }
@@ -149,12 +161,14 @@ export async function closeTab(target?: number | string): Promise<void> {
   const remaining = context.pages().filter((p) => !p.isClosed());
   activePage = remaining[remaining.length - 1] ?? null;
   activeFrame = null;
+  activeFramePage = null;
 }
 
 async function activate(page: Page, how: string): Promise<Page> {
   await page.bringToFront().catch(() => {});   // no-op when headless
   activePage = page;
   activeFrame = null;
+  activeFramePage = null;
   logger.info(`switchWindow → matched ${how}: ${page.url()}`);
   return page;
 }
@@ -173,16 +187,21 @@ async function activate(page: Page, how: string): Promise<Page> {
  */
 export async function selectFrame(locator: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
   const page = getActivePage();
+  // Resolve from the frame already selected, when there is one, so selectFrame can
+  // descend into a nested iframe. Resolving from the page every time made the
+  // second call scope to the top document instead of inside the first frame.
+  const root = getActiveFrame() ?? page;
   const l = locator.trim();
   const frame = l.startsWith('//') || l.startsWith('(')
-    ? page.frameLocator(`xpath=${l}`)
-    : page.frameLocator(l);
+    ? root.frameLocator(`xpath=${l}`)
+    : root.frameLocator(l);
 
   await frame.locator(':root').waitFor({ state: 'attached', timeout }).catch(() => {
     throw new Error(`selectFrame: no frame matched "${locator}" within ${timeout}ms.`);
   });
 
   activeFrame = frame;
+  activeFramePage = page;
   logger.info(`selectFrame → ${locator}`);
 }
 
@@ -190,6 +209,7 @@ export async function selectFrame(locator: string, timeout = DEFAULT_TIMEOUT): P
 export function unselectFrame(): void {
   if (activeFrame) logger.info('unselectFrame → back to top document');
   activeFrame = null;
+  activeFramePage = null;
 }
 
 // ─── Dialogs ─────────────────────────────────────────────────────────────────

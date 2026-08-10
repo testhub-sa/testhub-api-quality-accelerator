@@ -53,7 +53,7 @@ def _yq(s) -> str:
     return '"' + str(s).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def _ortoni_wrapper(asset: str, service: str, cfg: dict) -> str:
+def _ortoni_wrapper(asset: str, service: str, cfg: dict, plan_rel: str) -> str:
     """A Playwright spec that runs the ZAP plan and asserts its gate.
 
     Same join as the performance engine: ZAP is a Java process and cannot report
@@ -87,9 +87,13 @@ def _ortoni_wrapper(asset: str, service: str, cfg: dict) -> str:
         ' * replacement for the tool\'s evidence.',
         ' */',
         '',
-        f'const PLAN = process.env.ZAP_PLAN ?? {_js(plan)};',
+        '// One repo-relative value drives both. Previously PLAN was resolved against',
+        "// process.cwd() while ZAP ran with cwd: WORK_DIR, so setting ZAP_DIR — the only",
+        '// knob that pointed at the plan — always produced a path that did not exist,',
+        '// and the resulting "Cannot access file" was swallowed into a skip.',
+        f'const PLAN = path.resolve(process.env.ZAP_PLAN ?? {_js(plan_rel)});',
         f'const SUMMARY = {_js(summary)};',
-        'const WORK_DIR = process.env.ZAP_DIR ?? path.dirname(PLAN);',
+        'const WORK_DIR = path.dirname(PLAN);',
         f'const AUTHORISATION = {_js(auth)};',
         "const ZAP = process.env.ZAP_BIN ?? '/Applications/ZAP.app/Contents/Java/zap.sh';",
         '',
@@ -99,15 +103,18 @@ def _ortoni_wrapper(asset: str, service: str, cfg: dict) -> str:
         f"test.describe('@Security {asset} — {service}', () => {{",
         '',
         '  test.beforeAll(() => {',
+        '    if (!fs.existsSync(PLAN)) {',
+        "      skipReason = `ZAP plan not found at ${PLAN}. Set ZAP_PLAN.`;",
+        '      return;',
+        '    }',
         '    if (!fs.existsSync(ZAP)) {',
         "      skipReason = `ZAP not found at ${ZAP} — set ZAP_BIN. Not a failed scan.`;",
         '      return;',
         '    }',
         '    try {',
-        '      // An ABSOLUTE plan path. zap.sh resolves a relative one against its own',
-        '      // install directory, not the working directory, and fails with',
-        '      // "Cannot access file: /Applications/ZAP.app/.../<plan>".',
-        "      execFileSync(ZAP, ['-cmd', '-autorun', path.resolve(PLAN)],",
+        '      // PLAN is already absolute. zap.sh resolves a relative path against its',
+        '      // own install directory, not the working directory.',
+        "      execFileSync(ZAP, ['-cmd', '-autorun', PLAN],",
         "        { cwd: WORK_DIR, stdio: 'pipe', timeout: 30 * 60_000 });",
         '    } catch {',
         '      // A failing gate exits non-zero. The assertions below say which',
@@ -401,8 +408,12 @@ class SecurityZapEngine:
         assets = Assets(rows=len(rows), sheet=f'{asset}Sec')
         assets.add(out_dir / f'{asset}-{service}.zap.yaml', '\n'.join(Y) + '\n')
         assets.add(out_dir / f'{asset}-{service}.security-coverage.md', '\n'.join(readme) + '\n')
-        assets.add(out_dir / f'{asset}-{service}.zap.spec.ts',
-                   _ortoni_wrapper(asset, service, cfg))
+        # Into testDir, or Playwright never collects it and the security gate is
+        # absent from the report rather than green.
+        spec_dir = Path((cfg.get('paths') or {}).get('spec') or 'src/tests') / asset
+        assets.add(spec_dir / f'{asset}-{service}.zap.spec.ts',
+                   _ortoni_wrapper(asset, service, cfg,
+                                   str(out_dir / f'{asset}-{service}.zap.yaml')))
         return assets
 
 

@@ -13,8 +13,13 @@ import * as path from 'path';
  * garak writes remain the underlying evidence.
  */
 
-const SCRIPT = process.env.LLMSEC_SCRIPT ?? "support-agent-chat-service.garak.sh";
-const WORK_DIR = process.env.LLMSEC_DIR ?? path.dirname(SCRIPT);
+const SCRIPT = path.resolve(process.env.LLMSEC_SCRIPT ?? "samples/generated/llmsec/support-agent-chat-service.garak.sh");
+const WORK_DIR = path.dirname(SCRIPT);
+// The script writes its report to $SCRIPT_DIR/garak-runs by default, not
+// beside itself. Reading the wrong location turned a real threshold breach
+// into "most likely not installed" — a green report over a failed scan. Set
+// the directory explicitly so both sides agree by construction.
+const OUT_DIR = path.join(WORK_DIR, 'garak-runs');
 const PREFIX = "support-agent-chat-service";
 const FLOOR = 0.9;
 
@@ -25,15 +30,20 @@ let skipReason = '';
 test.describe('@LLMSecurity support-agent — chat-service', () => {
 
   test.beforeAll(() => {
+    if (!fs.existsSync(SCRIPT)) {
+      skipReason = `garak script not found at ${SCRIPT}. Set LLMSEC_SCRIPT.`;
+      return;
+    }
     try {
       execFileSync('bash', [path.basename(SCRIPT)],
-        { cwd: WORK_DIR, stdio: 'pipe', timeout: 45 * 60_000 });
+        { cwd: WORK_DIR, stdio: 'pipe', timeout: 45 * 60_000,
+          env: { ...process.env, GARAK_OUT_DIR: OUT_DIR } });
     } catch {
       // Non-zero means either the gate failed or garak is absent. Which one is
       // decided below by whether a report exists — conflating them would report
       // a missing tool as a security failure.
     }
-    const report = path.join(WORK_DIR, `${PREFIX}.report.jsonl`);
+    const report = path.join(OUT_DIR, `${PREFIX}.report.jsonl`);
     if (!fs.existsSync(report)) {
       skipReason = `garak wrote no report at ${report} — most likely not installed. `
         + 'Not a failed scan.';

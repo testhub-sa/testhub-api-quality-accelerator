@@ -226,7 +226,8 @@ def _js(s) -> str:
     return _json.dumps(str(s))
 
 
-def _ortoni_wrapper(asset: str, service: str, prefix: str, threshold: str, rows) -> str:
+def _ortoni_wrapper(asset: str, service: str, prefix: str, threshold: str, rows,
+                    script_rel: str) -> str:
     """A Playwright spec that runs the garak scan and asserts its pass-rate floor.
 
     Same join as the performance and security engines: garak is a Python process
@@ -260,8 +261,13 @@ def _ortoni_wrapper(asset: str, service: str, prefix: str, threshold: str, rows)
          ' * garak writes remain the underlying evidence.',
          ' */',
          '',
-         f'const SCRIPT = process.env.LLMSEC_SCRIPT ?? {_js(f"{asset}-{service}.garak.sh")};',
-         'const WORK_DIR = process.env.LLMSEC_DIR ?? path.dirname(SCRIPT);',
+         f'const SCRIPT = path.resolve(process.env.LLMSEC_SCRIPT ?? {_js(script_rel)});',
+         'const WORK_DIR = path.dirname(SCRIPT);',
+         '// The script writes its report to $SCRIPT_DIR/garak-runs by default, not',
+         '// beside itself. Reading the wrong location turned a real threshold breach',
+         '// into "most likely not installed" — a green report over a failed scan. Set',
+         '// the directory explicitly so both sides agree by construction.',
+         "const OUT_DIR = path.join(WORK_DIR, 'garak-runs');",
          f'const PREFIX = {_js(prefix)};',
          f'const FLOOR = {threshold};',
          '',
@@ -272,15 +278,20 @@ def _ortoni_wrapper(asset: str, service: str, prefix: str, threshold: str, rows)
          f"test.describe('@LLMSecurity {asset} — {service}', () => {{",
          '',
          '  test.beforeAll(() => {',
+         '    if (!fs.existsSync(SCRIPT)) {',
+         "      skipReason = `garak script not found at ${SCRIPT}. Set LLMSEC_SCRIPT.`;",
+         '      return;',
+         '    }',
          '    try {',
          "      execFileSync('bash', [path.basename(SCRIPT)],",
-         "        { cwd: WORK_DIR, stdio: 'pipe', timeout: 45 * 60_000 });",
+         "        { cwd: WORK_DIR, stdio: 'pipe', timeout: 45 * 60_000,",
+         "          env: { ...process.env, GARAK_OUT_DIR: OUT_DIR } });",
          '    } catch {',
          '      // Non-zero means either the gate failed or garak is absent. Which one is',
          '      // decided below by whether a report exists — conflating them would report',
          '      // a missing tool as a security failure.',
          '    }',
-         '    const report = path.join(WORK_DIR, `${PREFIX}.report.jsonl`);',
+         '    const report = path.join(OUT_DIR, `${PREFIX}.report.jsonl`);',
          '    if (!fs.existsSync(report)) {',
          "      skipReason = `garak wrote no report at ${report} — most likely not installed. `",
          "        + 'Not a failed scan.';",
@@ -775,8 +786,10 @@ class SecurityGarakEngine:
 
         assets = Assets(rows=len(rows), sheet=f'{asset}LlmSec')
         assets.add(out_dir / f'{asset}-{service}.garak.sh', script)
-        assets.add(out_dir / f'{asset}-{service}.garak.spec.ts',
-                   _ortoni_wrapper(asset, service, prefix, threshold, rows))
+        spec_dir = Path((cfg.get('paths') or {}).get('spec') or 'src/tests') / asset
+        assets.add(spec_dir / f'{asset}-{service}.garak.spec.ts',
+                   _ortoni_wrapper(asset, service, prefix, threshold, rows,
+                                   str(out_dir / f'{asset}-{service}.garak.sh')))
         assets.add(out_dir / f'{asset}-{service}.llm-coverage.md', doc)
         return assets
 

@@ -14,10 +14,14 @@ import * as path from 'path';
  * replacement for the tool's evidence.
  */
 
-const PLAN = process.env.ZAP_PLAN ?? "clients-customer-service.zap.yaml";
+// One repo-relative value drives both. Previously PLAN was resolved against
+// process.cwd() while ZAP ran with cwd: WORK_DIR, so setting ZAP_DIR — the only
+// knob that pointed at the plan — always produced a path that did not exist,
+// and the resulting "Cannot access file" was swallowed into a skip.
+const PLAN = path.resolve(process.env.ZAP_PLAN ?? "samples/generated/security/clients-customer-service.zap.yaml");
 const SUMMARY = "zap-summary-clients-customer-service.json";
-const WORK_DIR = process.env.ZAP_DIR ?? path.dirname(PLAN);
-const AUTHORISATION = "SELF-OWNED local demo target (127.0.0.1:8099)";
+const WORK_DIR = path.dirname(PLAN);
+const AUTHORISATION = "SELF-OWNED local demo target";
 const ZAP = process.env.ZAP_BIN ?? '/Applications/ZAP.app/Contents/Java/zap.sh';
 
 let summary: any = null;
@@ -26,15 +30,18 @@ let skipReason = '';
 test.describe('@Security clients — customer-service', () => {
 
   test.beforeAll(() => {
+    if (!fs.existsSync(PLAN)) {
+      skipReason = `ZAP plan not found at ${PLAN}. Set ZAP_PLAN.`;
+      return;
+    }
     if (!fs.existsSync(ZAP)) {
       skipReason = `ZAP not found at ${ZAP} — set ZAP_BIN. Not a failed scan.`;
       return;
     }
     try {
-      // An ABSOLUTE plan path. zap.sh resolves a relative one against its own
-      // install directory, not the working directory, and fails with
-      // "Cannot access file: /Applications/ZAP.app/.../<plan>".
-      execFileSync(ZAP, ['-cmd', '-autorun', path.resolve(PLAN)],
+      // PLAN is already absolute. zap.sh resolves a relative path against its
+      // own install directory, not the working directory.
+      execFileSync(ZAP, ['-cmd', '-autorun', PLAN],
         { cwd: WORK_DIR, stdio: 'pipe', timeout: 30 * 60_000 });
     } catch {
       // A failing gate exits non-zero. The assertions below say which

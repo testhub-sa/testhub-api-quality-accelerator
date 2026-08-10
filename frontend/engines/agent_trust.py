@@ -321,7 +321,8 @@ class AgentforceEngine:
 
         assets = Assets(rows=len(rows), sheet=f'{asset}AF')
         assets.add(out / f'{asset}.agentforce-test.yaml', '\n'.join(Y) + '\n')
-        assets.add(out / f'{asset}.agentforce.spec.ts',
+        spec_dir = Path((cfg.get('paths') or {}).get('spec') or 'src/tests') / _safe(asset)
+        assets.add(spec_dir / f'{asset}.agentforce.spec.ts',
                    _agentforce_ortoni_wrapper(asset, agent, rows))
         return assets
 

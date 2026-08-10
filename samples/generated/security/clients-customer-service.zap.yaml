@@ -6,7 +6,7 @@
 # Run in Docker: docker run -v $(pwd):/zap/wrk ghcr.io/zaproxy/zaproxy \
 #                  zap.sh -cmd -autorun /zap/wrk/clients-customer-service.zap.yaml
 #
-# AUTHORISED UNDER: SELF-OWNED local demo target (127.0.0.1:8099)
+# AUTHORISED UNDER: SELF-OWNED local demo target
 # APPROVED BY:     Vuyani Mofolo — target owner
 # Scope and rules of engagement: docs/security-testing-scope.md
 # Running this against anything outside that scope is not covered by it.

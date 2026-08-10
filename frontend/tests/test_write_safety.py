@@ -165,7 +165,9 @@ def test_generated_workbook_does_not_block_its_own_regenerate(tmp_path):
     eng = engines.get('perf')
     cfg = {'assetName': 'a', 'serviceName': 's', 'baseUrl': 'https://e.com',
            'endpoint': '/v1', 'p95': '500', 'profile': 'smoke',
-           'paths': {'perf': str(tmp_path)}}
+           # 'spec' too: the perf engine now emits its gate spec there, and without
+           # it the test writes into the repo's real src/tests.
+           'paths': {'perf': str(tmp_path), 'spec': str(tmp_path)}}
     bundle = eng.render(cfg, eng.build_matrix(cfg))
     write(bundle)
 

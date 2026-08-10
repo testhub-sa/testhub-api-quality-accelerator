@@ -109,7 +109,8 @@ def _scenario_workbook(asset: str, service: str, profile: str, method: str,
     return buffer.getvalue()
 
 
-def _ortoni_wrapper(asset: str, service: str, profile: str, rows) -> str:
+def _ortoni_wrapper(asset: str, service: str, profile: str, rows,
+                    script_rel: str, error_rate) -> str:
     """A Playwright spec that runs the k6 script and asserts its thresholds.
 
     Ortoni is a Playwright reporter, so a k6 run cannot report into it directly —
@@ -123,7 +124,6 @@ def _ortoni_wrapper(asset: str, service: str, profile: str, rows) -> str:
     reviewer nothing; "p95 duration < 800ms — passed" is a sign-off statement.
     """
     threshold_rows = [r for r in rows if r.kind == 'threshold']
-    script = f'{asset}-{service}.{profile}.k6.js'
     summary = f'perf-summary-{asset}-{service}.json'
 
     S = ["import { test, expect } from '@playwright/test';",
@@ -142,9 +142,13 @@ def _ortoni_wrapper(asset: str, service: str, profile: str, rows) -> str:
          ' * for the tool\'s own evidence.',
          ' */',
          '',
-         f'const SCRIPT = process.env.PERF_SCRIPT ?? {_js(script)};',
+         '// The k6 script lives with the other generated perf assets, not beside this',
+         '// spec. Both paths derive from one repo-relative value so they cannot drift:',
+         '// a bare basename made WORK_DIR resolve to "." and k6 ran in Playwright\'s cwd,',
+         '// where the script does not exist — every threshold then skipped as "no summary".',
+         f'const SCRIPT = path.resolve(process.env.PERF_SCRIPT ?? {_js(script_rel)});',
          f'const SUMMARY = {_js(summary)};',
-         'const WORK_DIR = process.env.PERF_DIR ?? path.dirname(SCRIPT);',
+         'const WORK_DIR = path.dirname(SCRIPT);',
          '',
          'let summary: any = null;',
          'let skipReason = \'\';',
@@ -158,6 +162,10 @@ def _ortoni_wrapper(asset: str, service: str, profile: str, rows) -> str:
          "      execFileSync('k6', ['version'], { stdio: 'ignore' });",
          '    } catch {',
          "      skipReason = 'k6 is not installed on this machine, so the gate could not run.';",
+         '      return;',
+         '    }',
+         '    if (!fs.existsSync(SCRIPT)) {',
+         "      skipReason = `k6 script not found at ${SCRIPT}. Set PERF_SCRIPT.`;",
          '      return;',
          '    }',
          '    try {',
@@ -191,10 +199,14 @@ def _ortoni_wrapper(asset: str, service: str, profile: str, rows) -> str:
               '  });',
               '']
 
-    S += ["  test('every request succeeded', async () => {",
+    # Asserting zero failures contradicts the user's own error budget, and any
+    # non-2xx expectedStatus counts as a failed request in k6's eyes. Gate on the
+    # budget that was actually configured.
+    S += [f"  test('failure rate within the {error_rate} budget', async () => {{",
           '    test.skip(!!skipReason, skipReason);',
           '    const failed = summary?.metrics?.http_req_failed?.values?.rate ?? 0;',
-          "    expect(failed, 'k6 recorded failed requests').toBe(0);",
+          f'    expect(failed, {_js(f"failure rate exceeded the configured budget of {error_rate}")})'
+          f'.toBeLessThanOrEqual({error_rate});',
           '  });',
           '',
           '});',
@@ -426,7 +438,11 @@ class PerfK6Engine:
         L.append('')
         L.append('  const rows = [')
         L.append(f"    ['Test', {_js(f'{asset} — {service}')}],")
-        L.append(f"    ['Profile', {_js(profile)} + ' · ' + {_js(' → '.join(f'{v} VU for {d}' for d, v in stages))}],")
+        # The same defect already fixed in the workbook: printing stages k6 did not
+        # execute shows a reviewer a shape of load that never happened.
+        shape = (f'{iterations} iterations across {rows[0].data.get("vus", 1)} VU(s)'
+                 if iterations else ' → '.join(f'{v} VU for {d}' for d, v in stages))
+        L.append(f"    ['Profile', {_js(profile)} + ' · ' + {_js(shape)}],")
         L.append("    ['Requests', val('http_reqs', 'count')],")
         L.append("    ['Duration avg (ms)', val('http_req_duration', 'avg')],")
         L.append("    ['Duration p95 (ms)', val('http_req_duration', 'p(95)')],")
@@ -469,8 +485,15 @@ class PerfK6Engine:
         assets.add(out_dir / f'{asset}-{service}.{profile}.k6.js', '\n'.join(L) + '\n')
         assets.add(out_dir / f'{asset}-{service}.{profile}.xlsx',
                    _scenario_workbook(asset, service, profile, method, url, status, rows))
-        assets.add(out_dir / f'{asset}-{service}.{profile}.k6.spec.ts',
-                   _ortoni_wrapper(asset, service, profile, rows))
+        # The gate spec goes where Playwright actually looks. Emitting it beside
+        # the k6 script left it outside testDir, so it was never collected and the
+        # Ortoni report showed no performance entry at all — a green release report
+        # over a gate that never ran.
+        spec_dir = Path((cfg.get('paths') or {}).get('spec') or 'src/tests') / asset
+        assets.add(spec_dir / f'{asset}-{service}.{profile}.k6.spec.ts',
+                   _ortoni_wrapper(asset, service, profile, rows,
+                                   str(out_dir / f'{asset}-{service}.{profile}.k6.js'),
+                                   cfg.get('errorRate') or '0.01'))
         return assets
 
 

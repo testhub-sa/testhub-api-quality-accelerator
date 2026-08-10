@@ -89,6 +89,22 @@ test.describe('@UI keyword primitives', () => {
     await waitForPageContains('Delayed content is now present');
   });
 
+  test('waitForPageContains finds a visible match behind a hidden one', async () => {
+    // Regression: .first() used to be pinned before the visibility wait, so the
+    // hidden <span> earlier in the document made this time out even though the
+    // text is plainly on screen further down.
+    await waitForPageContains('Only visible copy');
+  });
+
+  test('selectFrame descends into a nested iframe', async () => {
+    // Regression: selectFrame resolved from the page every time, so the second
+    // call scoped to the top document instead of inside the first frame.
+    await selectFrame('#inner');
+    await selectFrame('#deep');
+    expect(await getText('#deepText')).toBe('Inside the nested frame');
+    unselectFrame();
+  });
+
   test('waitForPageContains does not pass on hidden text', async () => {
     await expect(waitForPageContains('nothing on this page says this', 1200)).rejects.toThrow();
   });

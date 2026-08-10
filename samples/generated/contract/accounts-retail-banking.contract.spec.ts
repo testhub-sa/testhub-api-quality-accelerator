@@ -36,5 +36,7 @@ test.describe('accounts contract', () => {
   // No error-provoking request was supplied, so these cannot run. Pending,
   // not skipped: an unverified error contract must be visible in the report.
   test.fixme("error responses carry the standard envelope (set errorTrigger / CONTRACT_ERROR_URL)", async () => {});
+  test.fixme("error.correlationId: required by the SDD envelope, absent from the Error type", async () => {});
+  test.fixme("status 500: required by the SDD, not declared in the trait", async () => {});
 
 });

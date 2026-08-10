@@ -1,8 +1,8 @@
 {
 	"@programName": "ZAP",
 	"@version": "2.17.0",
-	"@generated": "Mon, 10 Aug 2026 15:05:56",
-	"created": "2026-08-10T13:05:56.829411Z",
+	"@generated": "Mon, 10 Aug 2026 16:43:34",
+	"created": "2026-08-10T14:43:34.132682Z",
 	"insights":[
 		{
 			"level": "Info",
@@ -86,6 +86,16 @@
 					"instances":[ 
 						{
 							"id": "1",
+							"uri": "http://127.0.0.1:8099",
+							"nodeName": "http:\/\/127.0.0.1:8099",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "BaseHTTP/0.6 Python/3.14.6",
+							"otherinfo": ""
+						},
+						{
+							"id": "2",
 							"uri": "http://127.0.0.1:8099/robots.txt",
 							"nodeName": "http:\/\/127.0.0.1:8099\/robots.txt",
 							"method": "GET",
@@ -93,16 +103,26 @@
 							"attack": "",
 							"evidence": "BaseHTTP/0.6 Python/3.14.6",
 							"otherinfo": ""
+						},
+						{
+							"id": "3",
+							"uri": "http://127.0.0.1:8099/sitemap.xml",
+							"nodeName": "http:\/\/127.0.0.1:8099\/sitemap.xml",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "BaseHTTP/0.6 Python/3.14.6",
+							"otherinfo": ""
 						}
 					],
-					"count": "1",
+					"count": "3",
 					"systemic": true,
 					"solution": "<p>Ensure that your web server, application server, load balancer, etc. is configured to suppress the \"Server\" header or provide generic details.</p>",
 					"otherinfo": "",
 					"reference": "<p>https://httpd.apache.org/docs/current/mod/core.html#servertokens</p><p>https://learn.microsoft.com/en-us/previous-versions/msp-n-p/ff648552(v=pandp.10)</p><p>https://www.troyhunt.com/shhh-dont-let-your-response-headers/</p>",
 					"cweid": "497",
 					"wascid": "13",
-					"sourceid": "6"
+					"sourceid": "1"
 				},
 				{
 					"pluginid": "10021",
@@ -115,7 +135,7 @@
 					"desc": "<p>The Anti-MIME-Sniffing header X-Content-Type-Options was not set to 'nosniff'. This allows older versions of Internet Explorer and Chrome to perform MIME-sniffing on the response body, potentially causing the response body to be interpreted and displayed as a content type other than the declared content type. Current (early 2014) and legacy versions of Firefox will use the declared content type (if one is set), rather than performing MIME-sniffing.</p>",
 					"instances":[ 
 						{
-							"id": "7",
+							"id": "5",
 							"uri": "http://127.0.0.1:8099",
 							"nodeName": "http:\/\/127.0.0.1:8099",
 							"method": "GET",
@@ -125,7 +145,7 @@
 							"otherinfo": "This issue still applies to error type pages (401, 403, 500, etc.) as those pages are often still affected by injection issues, in which case there is still concern for browsers sniffing pages away from their actual content type.\nAt \"High\" threshold this scan rule will not alert on client or server error responses."
 						},
 						{
-							"id": "5",
+							"id": "6",
 							"uri": "http://127.0.0.1:8099/robots.txt",
 							"nodeName": "http:\/\/127.0.0.1:8099\/robots.txt",
 							"method": "GET",
@@ -135,7 +155,7 @@
 							"otherinfo": "This issue still applies to error type pages (401, 403, 500, etc.) as those pages are often still affected by injection issues, in which case there is still concern for browsers sniffing pages away from their actual content type.\nAt \"High\" threshold this scan rule will not alert on client or server error responses."
 						},
 						{
-							"id": "6",
+							"id": "7",
 							"uri": "http://127.0.0.1:8099/sitemap.xml",
 							"nodeName": "http:\/\/127.0.0.1:8099\/sitemap.xml",
 							"method": "GET",

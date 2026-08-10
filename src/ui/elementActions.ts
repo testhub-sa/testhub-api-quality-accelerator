@@ -99,8 +99,14 @@ export async function selectRadio(locator: string, timeout = DEFAULT_TIMEOUT): P
  * node or a script tag, which is how this keyword usually goes wrong.
  */
 export async function waitForPageContains(text: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
+  // Filter to visible BEFORE taking .first(). Pinning .first() and then waiting
+  // for it to become visible times out whenever an earlier match is hidden — a
+  // template, a collapsed panel — even though the text is plainly on screen.
   const root = getActiveFrame() ?? getActivePage();
-  await root.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout });
+  await root.getByText(text, { exact: false })
+    .filter({ visible: true })
+    .first()
+    .waitFor({ state: 'visible', timeout });
 }
 
 export async function uploadFile(locator: string, filePath: string, timeout = DEFAULT_TIMEOUT): Promise<void> {

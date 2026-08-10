@@ -74,7 +74,7 @@ function htmlReport(data) {
 
   const rows = [
     ['Test', "clients \u2014 customer-service"],
-    ['Profile', "load" + ' · ' + "10 VU for 1m \u2192 10 VU for 3m \u2192 0 VU for 1m"],
+    ['Profile', "load" + ' · ' + "100 iterations across 10 VU(s)"],
     ['Requests', val('http_reqs', 'count')],
     ['Duration avg (ms)', val('http_req_duration', 'avg')],
     ['Duration p95 (ms)', val('http_req_duration', 'p(95)')],

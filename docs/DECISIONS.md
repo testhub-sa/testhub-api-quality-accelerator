@@ -93,6 +93,16 @@ published on a website.
 
 ## Corrected
 
+**CORRECTED 2026-08-10 — the Ortoni gate specs never ran.**
+An independent high-effort review found the claim "every engine reports into Ortoni" was false in
+practice: all four gate specs were emitted beside their tool assets, outside `testDir`, so
+Playwright never collected them. Worse, each resolved its tool path against the Playwright process
+cwd rather than its own asset directory, so even when collected the tool would not have been found
+— and the resulting failures were swallowed by empty catches into skips, which read as green. The
+lesson is specific: *running a spec by copying it into `src/tests` by hand proved the spec worked
+and proved nothing about whether it would ever be collected.* Verifying the artifact is not the
+same as verifying the pipeline that reaches it.
+
 **PROVENANCE CORRECTED 2026-08-07 — the Dev Hub was not the blocker.**
 Earlier work asserted Salesforce and Agentforce were blocked because the Dev Hub toggle was off,
 inherited uncritically from a `SESSION-HANDOFF.md` dated five days earlier. `sf org list` showed a

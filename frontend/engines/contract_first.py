@@ -554,43 +554,48 @@ class ContractFirstEngine:
                           or {s.strip() for s in str(cfg.get('errorStatuses') or '').split(',') if s.strip()})
         trigger = str(cfg.get('errorTrigger') or '').strip()
 
-        if error_rows:
+        # Gaps are emitted whether or not anything is testable. Nesting them under
+        # `if error_rows` meant an envelope where EVERY field is missing — the worst
+        # case — produced a spec with no trace of it at all: exactly the silent
+        # omission the success path already forbids.
+        error_gaps = [r for r in rows if (r.data or {}).get('scope') == 'error' and r.kind == 'gap']
+
+        if error_rows or error_gaps:
             S += ['  // The error contract. Asserted against the SDD envelope, because a suite that',
                   '  // only proves the happy path leaves the half a C4E governs hardest unverified.']
-            if trigger:
-                S.append(f'  const ERROR_URL = process.env.CONTRACT_ERROR_URL ?? {_js(trigger)};')
-                S.append('')
-                S.append('  test("error responses carry the standard envelope", async ({ request }) => {')
-                S.append('    const res = await request.get(ERROR_URL);')
-                if statuses:
-                    S.append(f'    expect({json.dumps([int(s) for s in statuses if s.isdigit()])},')
-                    S.append('      `expected a declared error status, got ${res.status()}`)'
-                             '.toContain(res.status());')
-                S.append('    expect(res.status(), "error trigger returned a success").'
-                         'toBeGreaterThanOrEqual(400);')
-                S.append('    const body = await res.json();')
-                for r in error_rows:
-                    fname = r.name.split('.', 1)[1]
-                    if r.data.get('mandatory') is True:
-                        S.append(f'    expect(body, {_js(f"error.{fname}: mandatory per the SDD envelope")})'
-                                 f'.toHaveProperty({_js(fname)});')
-                S.append('  });')
-                # Same rule as the success path: a mandatory field the design does
-                # not declare must be visible as pending, not quietly dropped from
-                # the suite. correlationId missing from an error envelope is a real
-                # finding, and a green report that omits it hides one.
-                for r in rows:
-                    if (r.data or {}).get('scope') == 'error' and r.kind == 'gap':
-                        fname = r.name.split('.', 1)[1]      # 'error.x' or 'status.404'
-                        label = (f'status {fname}: required by the SDD, not declared in the trait'
-                                 if fname.isdigit() else
-                                 f'error.{fname}: required by the SDD envelope, absent from the Error type')
-                        S.append(f'  test.fixme({_js(label)}, async () => {{}});')
-            else:
-                S += ['  // No error-provoking request was supplied, so these cannot run. Pending,',
-                      '  // not skipped: an unverified error contract must be visible in the report.']
-                S.append('  test.fixme("error responses carry the standard envelope '
-                         '(set errorTrigger / CONTRACT_ERROR_URL)", async () => {});')
+
+        if error_rows and trigger:
+            S.append(f'  const ERROR_URL = process.env.CONTRACT_ERROR_URL ?? {_js(trigger)};')
+            S.append('')
+            S.append('  test("error responses carry the standard envelope", async ({ request }) => {')
+            S.append('    const res = await request.get(ERROR_URL);')
+            if statuses:
+                S.append(f'    expect({json.dumps([int(s) for s in statuses if s.isdigit()])},')
+                S.append('      `expected a declared error status, got ${res.status()}`)'
+                         '.toContain(res.status());')
+            S.append('    expect(res.status(), "error trigger returned a success").'
+                     'toBeGreaterThanOrEqual(400);')
+            S.append('    const body = await res.json();')
+            for r in error_rows:
+                fname = r.name.split('.', 1)[1]
+                if r.data.get('mandatory') is True:
+                    S.append(f'    expect(body, {_js(f"error.{fname}: mandatory per the SDD envelope")})'
+                             f'.toHaveProperty({_js(fname)});')
+            S.append('  });')
+        elif error_rows:
+            S += ['  // No error-provoking request was supplied, so these cannot run. Pending,',
+                  '  // not skipped: an unverified error contract must be visible in the report.']
+            S.append('  test.fixme("error responses carry the standard envelope '
+                     '(set errorTrigger / CONTRACT_ERROR_URL)", async () => {});')
+
+        for r in error_gaps:
+            fname = r.name.split('.', 1)[1]      # 'error.x' or 'status.404'
+            label = (f'status {fname}: required by the SDD, not declared in the trait'
+                     if fname.isdigit() else
+                     f'error.{fname}: required by the SDD envelope, absent from the Error type')
+            S.append(f'  test.fixme({_js(label)}, async () => {{}});')
+
+        if error_rows or error_gaps:
             S.append('')
 
         S += ['});', '']
