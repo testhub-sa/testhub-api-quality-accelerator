@@ -147,7 +147,7 @@ TARGET_VOCABULARY = {
 }
 
 SIG = re.compile(r'^\s*(?:export\s+)?(?:public\s+|protected\s+)?(?:async\s+)?'
-                 r'(?:function\s+)?([a-zA-Z][a-zA-Z0-9]*)\s*\(([^)]*)\)\s*:', re.M)
+                 r'(?:function\s+)?([a-zA-Z][a-zA-Z0-9]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)\s*:', re.M)
 # Internal helpers and control-flow keywords that are not part of the surface a
 # test author picks from. `resolve` and `escapeRegExp` are implementation
 # details of the element layer; without excluding them they read as keywords the
@@ -209,8 +209,12 @@ def accelerator_surface(accel: Path | None) -> dict[str, dict]:
 
 
 def build(accel: Path | None) -> dict:
+    # browserExtensions.ts is merged into the browser scope rather than listed
+    # separately: it is one keyword surface to a test author, and the split
+    # exists only because browserActions.ts is vendored and must not be forked.
     studio = {
-        'browser': extract(ROOT / 'src' / 'ui' / 'browserActions.ts'),
+        'browser': {**extract(ROOT / 'src' / 'ui' / 'browserActions.ts'),
+                    **extract(ROOT / 'src' / 'ui' / 'browserExtensions.ts')},
         'element': extract(ROOT / 'src' / 'ui' / 'elementActions.ts'),
     }
     other = accelerator_surface(accel)

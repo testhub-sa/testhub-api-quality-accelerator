@@ -15,7 +15,7 @@
  */
 
 import { expect, Locator } from '@playwright/test';
-import { getPage } from './browserActions';
+import { getActiveFrame, getActivePage } from './browserExtensions';
 
 /** Default per-keyword wait. Overridable per call for slow enterprise apps. */
 export const DEFAULT_TIMEOUT = 15_000;
@@ -27,10 +27,14 @@ export const DEFAULT_TIMEOUT = 15_000;
  * and Robot habits — that is the muscle memory this layer has to respect.
  */
 export function resolve(locator: string): Locator {
-  const page = getPage();
+  // Resolves through the extension layer, not the page directly, so that
+  // `selectFrame` and `switchWindow` actually scope every keyword below without
+  // each one having to know they exist. With no frame or tab selected this is
+  // the vendored session's own page, exactly as before.
+  const root = getActiveFrame() ?? getActivePage();
   const l = locator.trim();
-  if (l.startsWith('//') || l.startsWith('(')) return page.locator(`xpath=${l}`);
-  return page.locator(l);
+  if (l.startsWith('//') || l.startsWith('(')) return root.locator(`xpath=${l}`);
+  return root.locator(l);
 }
 
 export async function click(locator: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
@@ -74,7 +78,29 @@ export async function hover(locator: string, timeout = DEFAULT_TIMEOUT): Promise
 }
 
 export async function pressKey(key: string): Promise<void> {
-  await getPage().keyboard.press(key);
+  await getActivePage().keyboard.press(key);
+}
+
+/**
+ * Selects a radio button. Separate from `check` on purpose: the vocabulary the
+ * team is targeting distinguishes "Select Checkbox" from "Select Radio Button",
+ * and a tester reading a step table should see the control they are looking at.
+ * A radio cannot be unselected — there is deliberately no `unselectRadio`.
+ */
+export async function selectRadio(locator: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
+  await resolve(locator).check({ timeout });
+}
+
+/**
+ * Waits until `text` appears anywhere on the page.
+ *
+ * Scoped to the first match and to visible text, so it means what a tester
+ * expects — "I can see it" — rather than passing on a string buried in a hidden
+ * node or a script tag, which is how this keyword usually goes wrong.
+ */
+export async function waitForPageContains(text: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
+  const root = getActiveFrame() ?? getActivePage();
+  await root.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout });
 }
 
 export async function uploadFile(locator: string, filePath: string, timeout = DEFAULT_TIMEOUT): Promise<void> {
@@ -129,11 +155,11 @@ export async function expectDisabled(locator: string, timeout = DEFAULT_TIMEOUT)
 }
 
 export async function expectTitle(expected: string): Promise<void> {
-  await expect(getPage()).toHaveTitle(new RegExp(escapeRegExp(expected)));
+  await expect(getActivePage()).toHaveTitle(new RegExp(escapeRegExp(expected)));
 }
 
 export async function expectUrlContains(fragment: string): Promise<void> {
-  await expect(getPage()).toHaveURL(new RegExp(escapeRegExp(fragment)));
+  await expect(getActivePage()).toHaveURL(new RegExp(escapeRegExp(fragment)));
 }
 
 function escapeRegExp(s: string): string {

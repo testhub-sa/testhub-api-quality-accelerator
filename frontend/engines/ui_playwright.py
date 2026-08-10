@@ -28,7 +28,7 @@ from .base import Assets, Row, register
 # the client's CI.
 ELEMENT_KEYWORDS = {
     'click', 'doubleClick', 'fill', 'type', 'clear', 'check', 'uncheck',
-    'selectOption', 'hover', 'pressKey', 'uploadFile',
+    'selectOption', 'hover', 'pressKey', 'uploadFile', 'selectRadio',
 }
 VALUE_KEYWORDS = {'fill', 'type', 'selectOption', 'uploadFile', 'pressKey'}
 

@@ -11,13 +11,30 @@
     ]
   },
   "summary": {
+    "studio-only": 20,
     "aligned": 21,
-    "studio-only": 5,
     "name-mismatch": 8,
     "signature-differs": 1,
     "accelerator-only": 11
   },
   "keywords": [
+    {
+      "keyword": "activate",
+      "scope": "browser",
+      "phrase": "activate",
+      "params": [
+        {
+          "name": "page",
+          "optional": false
+        },
+        {
+          "name": "how",
+          "optional": false
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
     {
       "keyword": "closeAllBrowsers",
       "scope": "browser",
@@ -41,6 +58,52 @@
       "params": [],
       "status": "aligned",
       "acceleratorName": "closeCurrentWindow"
+    },
+    {
+      "keyword": "closeTab",
+      "scope": "browser",
+      "phrase": "closeTab",
+      "params": [
+        {
+          "name": "target",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "executeJavaScript",
+      "scope": "browser",
+      "phrase": "executeJavaScript",
+      "params": [
+        {
+          "name": "script",
+          "optional": false
+        },
+        {
+          "name": "arg",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "getActiveFrame",
+      "scope": "browser",
+      "phrase": "getActiveFrame",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "getActivePage",
+      "scope": "browser",
+      "phrase": "getActivePage",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
     },
     {
       "keyword": "getCurrentUrl",
@@ -72,6 +135,27 @@
       "acceleratorName": "goToURL"
     },
     {
+      "keyword": "handleAlert",
+      "scope": "browser",
+      "phrase": "handleAlert",
+      "params": [
+        {
+          "name": "action",
+          "optional": true
+        },
+        {
+          "name": "promptText",
+          "optional": true
+        },
+        {
+          "name": "timeout",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
       "keyword": "maximizeWindow",
       "scope": "browser",
       "phrase": "maximise the window",
@@ -86,6 +170,22 @@
       "params": [],
       "status": "aligned",
       "acceleratorName": "minimizeWindow"
+    },
+    {
+      "keyword": "navigateBack",
+      "scope": "browser",
+      "phrase": "navigateBack",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "navigateForward",
+      "scope": "browser",
+      "phrase": "navigateForward",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
     },
     {
       "keyword": "openBrowser",
@@ -103,6 +203,19 @@
       ],
       "status": "aligned",
       "acceleratorName": "openBrowser"
+    },
+    {
+      "keyword": "openNewTab",
+      "scope": "browser",
+      "phrase": "openNewTab",
+      "params": [
+        {
+          "name": "url",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
     },
     {
       "keyword": "openURL",
@@ -132,6 +245,52 @@
       "params": [],
       "status": "aligned",
       "acceleratorName": "refreshPage"
+    },
+    {
+      "keyword": "resetContext",
+      "scope": "browser",
+      "phrase": "resetContext",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "selectFrame",
+      "scope": "browser",
+      "phrase": "selectFrame",
+      "params": [
+        {
+          "name": "locator",
+          "optional": false
+        },
+        {
+          "name": "timeout",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "switchWindow",
+      "scope": "browser",
+      "phrase": "switchWindow",
+      "params": [
+        {
+          "name": "target",
+          "optional": false
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
+      "keyword": "unselectFrame",
+      "scope": "browser",
+      "phrase": "unselectFrame",
+      "params": [],
+      "status": "studio-only",
+      "acceleratorName": null
     },
     {
       "keyword": "check",
@@ -466,6 +625,23 @@
       "acceleratorName": "selectDropdown"
     },
     {
+      "keyword": "selectRadio",
+      "scope": "element",
+      "phrase": "selectRadio",
+      "params": [
+        {
+          "name": "locator",
+          "optional": false
+        },
+        {
+          "name": "timeout",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
+    },
+    {
       "keyword": "type",
       "scope": "element",
       "phrase": "type into a field",
@@ -540,6 +716,23 @@
       ],
       "status": "aligned",
       "acceleratorName": "waitForHidden"
+    },
+    {
+      "keyword": "waitForPageContains",
+      "scope": "element",
+      "phrase": "waitForPageContains",
+      "params": [
+        {
+          "name": "text",
+          "optional": false
+        },
+        {
+          "name": "timeout",
+          "optional": true
+        }
+      ],
+      "status": "studio-only",
+      "acceleratorName": null
     },
     {
       "keyword": "waitForVisible",
@@ -744,132 +937,10 @@
   ],
   "targetVocabulary": {
     "note": "Tier 2 \u2014 the business-readable layer from the team's Playwright_ReusableFunctions doc (Robot SeleniumLibrary naming). This is the deliverable; the primitive tiers below it already agree.",
-    "deliverable": 35,
-    "blocked": 11,
-    "primitivesToBuild": [
-      "closeTab",
-      "executeJavaScript",
-      "handleAlert",
-      "navigateBack",
-      "navigateForward",
-      "openNewTab",
-      "selectFrame",
-      "selectRadio",
-      "switchWindow",
-      "unselectFrame",
-      "waitForPageContains"
-    ],
+    "deliverable": 46,
+    "blocked": 0,
+    "primitivesToBuild": [],
     "keywords": [
-      {
-        "keyword": "Close a selected tab",
-        "composesFrom": [
-          "closeTab"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "closeTab"
-        ]
-      },
-      {
-        "keyword": "Execute JavaScript",
-        "composesFrom": [
-          "executeJavaScript"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "executeJavaScript"
-        ]
-      },
-      {
-        "keyword": "Handle Alert",
-        "composesFrom": [
-          "handleAlert"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "handleAlert"
-        ]
-      },
-      {
-        "keyword": "Navigate Back",
-        "composesFrom": [
-          "navigateBack"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "navigateBack"
-        ]
-      },
-      {
-        "keyword": "Navigate Forward",
-        "composesFrom": [
-          "navigateForward"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "navigateForward"
-        ]
-      },
-      {
-        "keyword": "Open a link in a new tab",
-        "composesFrom": [
-          "openNewTab"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "openNewTab"
-        ]
-      },
-      {
-        "keyword": "Select Frame",
-        "composesFrom": [
-          "selectFrame"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "selectFrame"
-        ]
-      },
-      {
-        "keyword": "Select Radio Button",
-        "composesFrom": [
-          "selectRadio"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "selectRadio"
-        ]
-      },
-      {
-        "keyword": "Switch Window",
-        "composesFrom": [
-          "switchWindow"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "switchWindow"
-        ]
-      },
-      {
-        "keyword": "Unselect Frame",
-        "composesFrom": [
-          "unselectFrame"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "unselectFrame"
-        ]
-      },
-      {
-        "keyword": "Wait Until Page Contains",
-        "composesFrom": [
-          "waitForPageContains"
-        ],
-        "status": "needs-primitive",
-        "missingPrimitives": [
-          "waitForPageContains"
-        ]
-      },
       {
         "keyword": "Clear Element Text",
         "composesFrom": [
@@ -943,6 +1014,14 @@
         "missingPrimitives": []
       },
       {
+        "keyword": "Close a selected tab",
+        "composesFrom": [
+          "closeTab"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
         "keyword": "Close the current tab",
         "composesFrom": [
           "closeCurrentWindow"
@@ -970,6 +1049,14 @@
         "keyword": "Element Should Not Be Visible",
         "composesFrom": [
           "verifyHidden"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Execute JavaScript",
+        "composesFrom": [
+          "executeJavaScript"
         ],
         "status": "deliverable",
         "missingPrimitives": []
@@ -1023,6 +1110,14 @@
         "missingPrimitives": []
       },
       {
+        "keyword": "Handle Alert",
+        "composesFrom": [
+          "handleAlert"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
         "keyword": "Input Text",
         "composesFrom": [
           "fill"
@@ -1055,6 +1150,22 @@
         "missingPrimitives": []
       },
       {
+        "keyword": "Navigate Back",
+        "composesFrom": [
+          "navigateBack"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Navigate Forward",
+        "composesFrom": [
+          "navigateForward"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
         "keyword": "Open Browser",
         "composesFrom": [
           "openBrowser"
@@ -1066,6 +1177,14 @@
         "keyword": "Open URL",
         "composesFrom": [
           "openURL"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Open a link in a new tab",
+        "composesFrom": [
+          "openNewTab"
         ],
         "status": "deliverable",
         "missingPrimitives": []
@@ -1103,6 +1222,14 @@
         "missingPrimitives": []
       },
       {
+        "keyword": "Select Frame",
+        "composesFrom": [
+          "selectFrame"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
         "keyword": "Select From List By Label",
         "composesFrom": [
           "selectDropdown"
@@ -1119,9 +1246,33 @@
         "missingPrimitives": []
       },
       {
+        "keyword": "Select Radio Button",
+        "composesFrom": [
+          "selectRadio"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Switch Window",
+        "composesFrom": [
+          "switchWindow"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
         "keyword": "Unselect Checkbox",
         "composesFrom": [
           "uncheck"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Unselect Frame",
+        "composesFrom": [
+          "unselectFrame"
         ],
         "status": "deliverable",
         "missingPrimitives": []
@@ -1146,6 +1297,14 @@
         "keyword": "Wait Until Element Is Visible",
         "composesFrom": [
           "waitForVisible"
+        ],
+        "status": "deliverable",
+        "missingPrimitives": []
+      },
+      {
+        "keyword": "Wait Until Page Contains",
+        "composesFrom": [
+          "waitForPageContains"
         ],
         "status": "deliverable",
         "missingPrimitives": []
