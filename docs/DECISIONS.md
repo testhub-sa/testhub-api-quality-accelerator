@@ -82,9 +82,6 @@ is a function of its input alone. Merging remains the caller's job.
 **Ortoni and k6 — is the inline HTML now redundant?** Vijay raised the integration as a research
 question. The gate spec answers it; whether k6's own HTML still earns its place is the team's call.
 
-**The Salesforce field reader.** `lightning-output-field` returns zero elements on the Details
-tab. Identifying the correct component is the accelerator owner's decision, not ours.
-
 **Repo transfer to `testhub-sa`.** Under `Pot05Labs` only because the token lacked org access.
 Blocks pushing to the team branch, so it blocks collaboration, not just tidiness.
 
@@ -97,6 +94,14 @@ in Zone 1 maps to something real. Worth settling which side of the GA line it si
 published on a website.
 
 ---
+
+## Resolved
+
+**The Salesforce field reader — RESOLVED 2026-08-10.** Moved out of Open the day it was fixed.
+`lightning-output-field` does not exist on a standard record page; Salesforce's own hook is
+`data-target-selection-name="sfdc:RecordField.<Object>.<Field>"`. With that, one auto-waiting
+locator, and reading the value from Salesforce's formatted-value components, the suite passes.
+Handed over as `docs/salesforce-accelerator-lightning-fixes.patch`.
 
 ## Corrected
 
