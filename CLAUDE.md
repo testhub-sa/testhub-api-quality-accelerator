@@ -25,12 +25,12 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 
 | Engine | State | Report output |
 |---|---|---|
-| Contract & Requirements Assurance | assets — validates the ORACLE: diffs the specification against the RAML/OpenAPI, emits a query log + computed requirement coverage + a contract suite | query-log.md, coverage.json |
+| Contract & Requirements Assurance | assets — validates the ORACLE: diffs the SDD against the RAML/OpenAPI (success body **and** error envelope), emits a query log + computed requirement coverage + a contract suite | query-log.md, coverage.json |
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
 | Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
 | Performance (k6) | executing — smoke/load/stress/soak/spike, VUs, iterations, thresholds; Excel scenario matrix like the API framework | JSON summary + self-contained HTML report (rendered inline by the emitted script) |
-| Security (ZAP) | executing | `traditional-html` report per plan |
+| Security (ZAP) | executing — **refuses to generate without an authorisation reference**; scope template in `docs/security-testing-scope.md` | `traditional-html` report per plan |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |
 | Salesforce | **assets-only** — emits the team's own shape (sfFixtures, page objects, YAML keyed by test title, central Tags); needs the accelerator repo to run, plus a scratch-org login credential | n/a until a UI login runs |
@@ -76,6 +76,12 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
   implementing the `base.py` contract + one import line. Nothing else changes.
 - **The overwrite guard** (`WouldClobber`) stops a regenerate from destroying hand-edited tests.
   Never bypass it silently.
+- **The Security engine refuses to generate without an authorisation reference.** An active scan is
+  indistinguishable from an attack at the target end. Do not remove the check to unblock a demo —
+  use `SELF-OWNED <system>` for a target you own.
+- **Paste RAML DataType fragments, not root RAMLs.** A C4E root RAML resolves types through
+  `!include` and carries none inline; the engine reports that as unreadable rather than scoring
+  every field as a gap.
 
 ## Outstanding (in order)
 

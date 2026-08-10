@@ -92,6 +92,18 @@ class SecurityZapEngine:
 
     def schema(self):
         return [
+            section('Authorisation — required before any scan leaves this machine', [
+                field('authorisationRef', 'Authorisation reference', width='full', required=True,
+                      placeholder='CHG0045821 / signed SOW ref / security approval ID',
+                      hint='The signed scope in docs/security-testing-scope.md. An active scan is '
+                           'indistinguishable from an attack at the target end; this reference is '
+                           'what separates authorised testing from an incident, and it is written '
+                           'into the plan so the evidence carries its own permission.'),
+                field('authorisedBy', 'Approved by', width='full',
+                      placeholder='Name, role — the client person who can authorise testing of this system'),
+            ], note='Verbal approval in a stand-up is not authorisation. Neither is a Jira ticket. '
+                    'For a target you own — localhost, your own sandbox — write SELF-OWNED and the '
+                    'system name.'),
             section('Target', [
                 field('assetName', 'Asset Name', required=True, placeholder='clients'),
                 field('serviceName', 'Service Name', required=True, placeholder='customer-service'),
@@ -117,6 +129,15 @@ class SecurityZapEngine:
         ]
 
     def build_matrix(self, cfg: dict) -> list[Row]:
+        # Refuse at generate time rather than warn at run time. A plan that exists
+        # gets run — by someone who was not in the conversation, months later, from
+        # a CI job. Withholding the artifact until the reference is recorded is the
+        # only point where a person is still reading the screen.
+        if not str(cfg.get('authorisationRef') or '').strip():
+            raise ValueError(
+                'Authorisation reference required. An active scan is indistinguishable from an '
+                'attack at the target end — record the signed scope reference '
+                '(docs/security-testing-scope.md), or SELF-OWNED <system> for a target you own.')
         scan = (cfg.get('scanType') or 'baseline').lower()
         rows = [
             Row(name='spider — explore the attack surface', kind='positive',
@@ -162,6 +183,12 @@ class SecurityZapEngine:
         Y.append('# Run locally:   zap.sh -cmd -autorun ' + f'{asset}-{service}.zap.yaml')
         Y.append('# Run in Docker: docker run -v $(pwd):/zap/wrk ghcr.io/zaproxy/zaproxy \\')
         Y.append(f'#                  zap.sh -cmd -autorun /zap/wrk/{asset}-{service}.zap.yaml')
+        Y.append('#')
+        Y.append('# AUTHORISED UNDER: ' + str(cfg.get('authorisationRef') or '').strip())
+        if str(cfg.get('authorisedBy') or '').strip():
+            Y.append('# APPROVED BY:     ' + str(cfg.get('authorisedBy')).strip())
+        Y.append('# Scope and rules of engagement: docs/security-testing-scope.md')
+        Y.append('# Running this against anything outside that scope is not covered by it.')
         Y.append('#')
         Y.append('# No credentials are stored here. Tokens resolve from the environment.')
         Y.append('')

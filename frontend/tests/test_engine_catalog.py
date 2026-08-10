@@ -162,3 +162,20 @@ def test_derived_names_from_the_real_corpus_are_all_clean():
         stem = r.name.rstrip('…')
         assert not stem.endswith(('(', '[', '{', ':', ' ')), \
             f'scenario name ends mid-token: {r.name!r}'
+
+
+def test_security_engine_refuses_to_generate_without_authorisation():
+    """A generated ZAP plan gets run — by someone who was not in the approval
+    conversation, from a CI job, months later. Generate time is the last point a
+    human is still reading the screen, so the refusal belongs there rather than
+    as a warning at run time."""
+    import pytest
+    import engines
+
+    eng = engines.get('sec')
+    cfg = {'assetName': 'a', 'serviceName': 's', 'baseUrl': 'https://someone-elses.example.com'}
+    with pytest.raises(ValueError, match='[Aa]uthorisation'):
+        eng.build_matrix(cfg)
+
+    cfg['authorisationRef'] = 'CHG0045821'
+    assert eng.build_matrix(cfg), 'a recorded authorisation must let the plan generate'

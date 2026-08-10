@@ -201,6 +201,29 @@ class ContractFirstEngine:
                     'engine working, not failing. But an SDD is a solution-level document: some '
                     'field detail was never meant to be in it, and a gap someone can resolve by '
                     'opening another document is a different question from one nobody has answered.'),
+            section('Error contract — the half a C4E governs hardest', [
+                field('errorEnvelope', 'Error envelope required by the SDD', 'textarea', width='full',
+                      placeholder=('code | mandatory | string | canonical error code\n'
+                                   'message | mandatory | string | human-readable, no PII\n'
+                                   'correlationId | mandatory | string | echoes the request header'),
+                      hint='Same format as the requirements above. In a bank this shape is usually '
+                           'fixed across every API by a C4E library, so it is the same on all of them.'),
+                field('errorDesignArtifact', 'Error DataType fragment', 'textarea', width='full',
+                      placeholder=('properties:\n'
+                                   '  code:\n'
+                                   '    type: string\n'
+                                   '    required: true'),
+                      hint='The Error type the RAML !includes. Validated against the envelope above '
+                           'exactly as the success body is validated against the requirements.'),
+                field('errorStatuses', 'Statuses that must carry it', default='400,404,500',
+                      hint='Comma-separated. RAML declares these in a trait, which this engine does '
+                           'not read — state them here so they are asserted rather than assumed.'),
+                field('errorTrigger', 'Request that provokes an error', width='full',
+                      placeholder='/v1/accounts/does-not-exist',
+                      hint='Optional path or query that returns a non-2xx. Without it the error '
+                           'assertions are emitted as pending rather than silently skipped.'),
+            ], note='Success-path contract testing passes while every error response is unverified. '
+                    'The error envelope is often the more governed half and the less tested one.'),
             section('Design artifact — the candidate to validate', [
                 field('designArtifact', 'RAML / OpenAPI fragment', 'textarea', width='full',
                       placeholder=('properties:\n'
@@ -281,6 +304,33 @@ class ContractFirstEngine:
         if note:
             rows.append(Row(name='(design artifact)', kind='unreadable', detail=note,
                             data={'field': '(design artifact)', 'design': None}))
+
+        # The error contract, resolved the same four ways as the success body.
+        # Same comparison, different scope — reusing it rather than inventing a
+        # second vocabulary keeps the query log readable as one list.
+        error_reqs = parse_requirements(cfg.get('errorEnvelope'))
+        if error_reqs:
+            error_declared, error_note = parse_design(cfg.get('errorDesignArtifact'))
+            for req in error_reqs:
+                name = req['field']
+                design = error_declared.get(name)
+                if design is None:
+                    kind, detail = 'gap', ('Required in the error envelope; absent from the Error '
+                                           'type the RAML declares.')
+                else:
+                    problems = []
+                    if req['mandatory'] is True and design['declaredRequired'] is False:
+                        problems.append('SDD says mandatory, Error type declares it optional')
+                    if req['type'] and design['type'] and req['type'] != design['type']:
+                        problems.append(f"type differs — SDD {req['type']}, design {design['type']}")
+                    kind, detail = ('conflict', '; '.join(problems)) if problems else \
+                        ('covered', 'Error type matches the SDD.')
+                rows.append(Row(name=f'error.{name}', kind=kind, detail=detail,
+                                data={**req, 'design': design, 'scope': 'error'}))
+            if error_note and not error_declared:
+                rows.append(Row(name='(error artifact)', kind='unreadable', detail=error_note,
+                                data={'field': '(error artifact)', 'design': None, 'scope': 'error'}))
+
         return sorted(rows, key=lambda r: (SEVERITY.get(r.kind, 5), r.name))
 
     def render(self, cfg: dict, rows: list[Row]) -> Assets:
@@ -290,7 +340,8 @@ class ContractFirstEngine:
 
         covered = [r for r in rows if r.kind == 'covered']
         queries = [r for r in rows if r.kind in ('gap', 'conflict', 'misplaced', 'undeclared')]
-        testable = [r for r in rows if r.kind in ('covered', 'conflict')]
+        testable = [r for r in rows if r.kind in ('covered', 'conflict')
+                    and (r.data or {}).get('scope') != 'error']
         total = len(covered) + len([r for r in rows if r.kind in ('gap', 'conflict', 'misplaced')])
         coverage = round(100.0 * len(covered) / total, 1) if total else 0.0
 
@@ -370,7 +421,7 @@ class ContractFirstEngine:
         # field is missing from the design, dropping it leaves a green report that
         # reads as "all requirements met". test.fixme keeps it visible as pending
         # work in the same report the sign-off meeting looks at.
-        gaps = [r for r in rows if r.kind == 'gap']
+        gaps = [r for r in rows if r.kind == 'gap' and (r.data or {}).get('scope') != 'error']
         if gaps:
             S += ['  // Specification-mandated fields the design artifact does not declare.',
                   '  // Pending, not passing — a missing requirement must be visible in the report,',
@@ -380,7 +431,8 @@ class ContractFirstEngine:
                          f' async () => {{}});')
             S.append('')
 
-        conflicts = [r for r in rows if r.kind == 'conflict']
+        conflicts = [r for r in rows if r.kind == 'conflict'
+                     and (r.data or {}).get('scope') != 'error']
         if conflicts:
             S += ['  // Fields the specification and the design artifact disagree about. Asserted',
                   '  // against the SPECIFICATION on purpose: if the implementation followed the',
@@ -388,6 +440,49 @@ class ContractFirstEngine:
             for r in conflicts:
                 S.append(f'  // Q · {r.name} — {r.detail}')
             S.append('')
+        # ── error contract ────────────────────────────────────────────────
+        error_rows = [r for r in rows if (r.data or {}).get('scope') == 'error'
+                      and r.kind in ('covered', 'conflict')]
+        statuses = [s.strip() for s in str(cfg.get('errorStatuses') or '').split(',') if s.strip()]
+        trigger = str(cfg.get('errorTrigger') or '').strip()
+
+        if error_rows:
+            S += ['  // The error contract. Asserted against the SDD envelope, because a suite that',
+                  '  // only proves the happy path leaves the half a C4E governs hardest unverified.']
+            if trigger:
+                S.append(f'  const ERROR_URL = process.env.CONTRACT_ERROR_URL ?? {_js(trigger)};')
+                S.append('')
+                S.append('  test("error responses carry the standard envelope", async ({ request }) => {')
+                S.append('    const res = await request.get(ERROR_URL);')
+                if statuses:
+                    S.append(f'    expect({json.dumps([int(s) for s in statuses if s.isdigit()])},')
+                    S.append('      `expected a declared error status, got ${res.status()}`)'
+                             '.toContain(res.status());')
+                S.append('    expect(res.status(), "error trigger returned a success").'
+                         'toBeGreaterThanOrEqual(400);')
+                S.append('    const body = await res.json();')
+                for r in error_rows:
+                    fname = r.name.split('.', 1)[1]
+                    if r.data.get('mandatory') is True:
+                        S.append(f'    expect(body, {_js(f"error.{fname}: mandatory per the SDD envelope")})'
+                                 f'.toHaveProperty({_js(fname)});')
+                S.append('  });')
+                # Same rule as the success path: a mandatory field the design does
+                # not declare must be visible as pending, not quietly dropped from
+                # the suite. correlationId missing from an error envelope is a real
+                # finding, and a green report that omits it hides one.
+                for r in rows:
+                    if (r.data or {}).get('scope') == 'error' and r.kind == 'gap':
+                        fname = r.name.split('.', 1)[1]
+                        S.append(f'  test.fixme({_js(f"error.{fname}: required by the SDD envelope, "
+                                                     f"absent from the Error type")}, async () => {{}});')
+            else:
+                S += ['  // No error-provoking request was supplied, so these cannot run. Pending,',
+                      '  // not skipped: an unverified error contract must be visible in the report.']
+                S.append('  test.fixme("error responses carry the standard envelope '
+                         '(set errorTrigger / CONTRACT_ERROR_URL)", async () => {});')
+            S.append('')
+
         S += ['});', '']
         assets.add(out / f'{asset}-{service}.contract.spec.ts', '\n'.join(S))
         return assets
