@@ -19,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .base import Assets, Row, field, register, section
+from .base import GENERATED_MARKER, Assets, Row, field, register, section
 
 
 def _js(s) -> str:
@@ -41,6 +41,72 @@ def _k6_install_hint() -> str:
     if sys.platform == 'darwin':
         return 'brew install k6'
     return 'see https://k6.io/docs/get-started/installation/'
+
+
+def _scenario_workbook(asset: str, service: str, profile: str, method: str,
+                       url: str, status, rows) -> bytes:
+    """The governed scenario matrix as .xlsx — the same artifact the API
+    framework emits, so performance data is inspected and reviewed the same way.
+
+    Structural consistency with `generator.write_excel`: TestName first, bold
+    white-on-TestHub-orange header, sized columns. It differs in one respect and
+    deliberately so — that helper merges a new sheet into an existing workbook,
+    which means reading the file, and `render()` is required to be pure so its
+    output is a function of its input alone. This emits a standalone workbook per
+    asset/service/profile instead; merging stays the caller's job.
+
+    The marker goes into the document properties, not a cell: a workbook is
+    edited by hand after generation, and a banner row would be the first thing
+    someone deletes — taking the overwrite guard's only evidence with it.
+    """
+    from io import BytesIO
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    wb = Workbook()
+    wb.properties.creator = GENERATED_MARKER + ' Automation Studio'
+    wb.properties.description = (f'{GENERATED_MARKER} Automation Studio — governed performance '
+                                 f'scenario matrix for {asset}/{service} ({profile}).')
+    ws = wb.active
+    ws.title = f'{service}'[:31] or 'Sheet1'
+
+    cols = ['TestName', 'Kind', 'Method', 'Endpoint', 'Profile', 'Stages',
+            'VUs', 'Iterations', 'Threshold', 'ExpectedStatus', 'Detail']
+    ws.append(cols)
+    header_font = Font(bold=True, color='FFFFFF')
+    header_fill = PatternFill('solid', fgColor='FF6A1A')
+    for cell in ws[1]:
+        cell.font, cell.fill = header_font, header_fill
+
+    for row in rows:
+        data = row.data or {}
+        stages = data.get('stages') or []
+        fixed_work = bool(data.get('iterations'))
+        # Blank the ramp when iterations drive the run. Printing stages that k6
+        # will not execute is how a reviewer signs off against a shape of load
+        # that never happened.
+        stage_text = '' if (fixed_work or row.kind != 'positive') else \
+            ' → '.join(f'{v}@{d}' for d, v in stages)
+        ws.append([
+            row.name,
+            row.kind,
+            method if row.kind == 'positive' else '',
+            url if row.kind == 'positive' else '',
+            data.get('profile', profile),
+            stage_text,
+            data.get('vus', '') or ('' if row.kind != 'positive' else max((v for _, v in stages), default='')),
+            data.get('iterations', ''),
+            data.get('threshold', ''),
+            status if row.kind == 'positive' else '',
+            row.detail,
+        ])
+
+    for i, name in enumerate(cols, 1):
+        ws.column_dimensions[ws.cell(1, i).column_letter].width = max(14, min(38, len(name) + 6))
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
 
 
 PROFILES = {
@@ -80,7 +146,11 @@ class PerfK6Engine:
             section('Load Profile', [
                 field('profile', 'Profile', 'select', options=list(PROFILES), default='load'),
                 field('vus', 'Peak VUs override', placeholder='(profile default)'),
-            ], note='Profiles are staged ramps. Peak VUs scales the profile proportionally.'),
+                field('iterations', 'Iterations', placeholder='(duration-driven)',
+                      hint='Total iterations shared across VUs. Setting this switches the run from '
+                           'a timed ramp to a fixed amount of work — k6 cannot do both at once.'),
+            ], note='Profiles are staged ramps. Peak VUs scales the profile proportionally. '
+                    'Iterations, if set, replaces the ramp with a fixed-work run.'),
             section('Thresholds', [
                 field('p95', 'p95 duration (ms)', default='800', required=True),
                 field('errorRate', 'Max error rate', default='0.01',
@@ -111,12 +181,35 @@ class PerfK6Engine:
             except ValueError:
                 raise ValueError('Peak VUs must be a whole number')
 
-        rows = [Row(
-            name=f'{profile} — staged ramp',
-            kind='positive',
-            detail=' → '.join(f'{v} VU for {d}' for d, v in stages),
-            data={'stages': stages, 'profile': profile},
-        )]
+        # k6 rejects `stages` and `iterations` together — a ramp is duration-driven
+        # and iterations are work-driven, and the two cannot both define when the
+        # run ends. Rather than emit a script k6 refuses, iterations switches the
+        # executor to shared-iterations and the ramp is dropped, which is stated
+        # in the row detail so nobody has to infer it from the output.
+        iterations = str(cfg.get('iterations') or '').strip()
+        if iterations:
+            try:
+                iterations_n = int(iterations)
+                if iterations_n < 1:
+                    raise ValueError
+            except ValueError:
+                raise ValueError('Iterations must be a whole number of 1 or more')
+            vus_n = max(v for _, v in stages) or 1
+            rows = [Row(
+                name=f'{profile} — {iterations_n} iterations',
+                kind='positive',
+                detail=f'{iterations_n} iterations shared across {vus_n} VU(s); '
+                       f'the {profile} ramp is not used when iterations are set.',
+                data={'stages': stages, 'profile': profile,
+                      'iterations': iterations_n, 'vus': vus_n},
+            )]
+        else:
+            rows = [Row(
+                name=f'{profile} — staged ramp',
+                kind='positive',
+                detail=' → '.join(f'{v} VU for {d}' for d, v in stages),
+                data={'stages': stages, 'profile': profile},
+            )]
         for tname, expr in (('p95 duration', f"p(95)<{cfg.get('p95') or 800}"),
                             ('error rate', f"rate<{cfg.get('errorRate') or 0.01}")):
             rows.append(Row(name=f'threshold — {tname}', kind='threshold',
@@ -165,10 +258,24 @@ class PerfK6Engine:
         L.append("export const latency = new Trend('testhub_latency', true);")
         L.append('')
         L.append('export const options = {')
-        L.append('  stages: [')
-        for d, v in stages:
-            L.append(f"    {{ duration: '{d}', target: {v} }},")
-        L.append('  ],')
+        iterations = rows[0].data.get('iterations')
+        if iterations:
+            # shared-iterations: a fixed amount of work divided across VUs, which
+            # is what "run N iterations" means to a tester. maxDuration is a
+            # safety net so a stalled target fails the stage instead of hanging.
+            L.append('  scenarios: {')
+            L.append('    fixed_work: {')
+            L.append("      executor: 'shared-iterations',")
+            L.append(f"      vus: {rows[0].data['vus']},")
+            L.append(f'      iterations: {iterations},')
+            L.append("      maxDuration: '10m',")
+            L.append('    },')
+            L.append('  },')
+        else:
+            L.append('  stages: [')
+            for d, v in stages:
+                L.append(f"    {{ duration: '{d}', target: {v} }},")
+            L.append('  ],')
         L.append('  thresholds: {')
         L.append(f"    http_req_duration: ['{[r.data['threshold'] for r in rows if r.kind=='threshold'][0]}'],")
         L.append(f"    testhub_errors: ['{[r.data['threshold'] for r in rows if r.kind=='threshold'][1]}'],")
@@ -267,6 +374,8 @@ class PerfK6Engine:
 
         assets = Assets(rows=len(rows), sheet=f'{asset}Perf')
         assets.add(out_dir / f'{asset}-{service}.{profile}.k6.js', '\n'.join(L) + '\n')
+        assets.add(out_dir / f'{asset}-{service}.{profile}.xlsx',
+                   _scenario_workbook(asset, service, profile, method, url, status, rows))
         return assets
 
 

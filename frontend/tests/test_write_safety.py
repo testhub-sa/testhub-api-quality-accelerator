@@ -150,3 +150,38 @@ def test_every_engine_marks_what_it_writes(tmp_path):
             assert GENERATED_MARKER.lower() in content.lower(), \
                 f'{eid} emits {path.name} with no generated-by marker — it would ' \
                 f'block its own regenerate'
+
+
+def test_generated_workbook_does_not_block_its_own_regenerate(tmp_path):
+    """An .xlsx stores its properties deflated, so the marker cannot be found by
+    scanning bytes — the guard has to read the archive. Without that, the perf
+    engine emits a workbook and is then refused permission to replace it, which
+    is the exact failure the marker exists to prevent, reappearing as soon as an
+    asset is binary."""
+    import engines
+    from engines.base import _is_ours
+
+    eng = engines.get('perf')
+    cfg = {'assetName': 'a', 'serviceName': 's', 'baseUrl': 'https://e.com',
+           'endpoint': '/v1', 'p95': '500', 'profile': 'smoke',
+           'paths': {'perf': str(tmp_path)}}
+    bundle = eng.render(cfg, eng.build_matrix(cfg))
+    write(bundle)
+
+    books = list(tmp_path.glob('*.xlsx'))
+    assert books, 'perf engine emitted no workbook'
+    assert _is_ours(books[0]), 'the guard does not recognise a workbook the Studio wrote'
+
+    write(eng.render(cfg, eng.build_matrix(cfg)))          # must not raise
+
+
+def test_a_workbook_we_did_not_write_is_still_protected(tmp_path):
+    """The archive check must not degrade into "any .xlsx is ours"."""
+    from openpyxl import Workbook
+    from engines.base import _is_ours
+
+    hand_made = tmp_path / 'hand-made.xlsx'
+    Workbook().save(hand_made)
+    assert not _is_ours(hand_made)
+    with pytest.raises(WouldClobber):
+        write(_bundle(hand_made))

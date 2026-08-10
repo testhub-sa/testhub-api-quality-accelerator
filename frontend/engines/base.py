@@ -178,17 +178,43 @@ class WouldClobber(Exception):
             f'{names}. Move or rename them, then generate again.')
 
 
+def _ooxml_marked(path: Path) -> bool:
+    """True if an OOXML file (.xlsx and friends) carries the marker in its
+    document properties.
+
+    Needed because OOXML is a ZIP: the marker is written into
+    `docProps/core.xml` but stored deflated, so scanning the raw bytes never
+    finds it. Without this, an engine that emits a workbook is treated as
+    having produced a file it did not write, and blocks its OWN next
+    regenerate — the exact failure the text-file marker exists to prevent,
+    reappearing the moment an asset is binary.
+    """
+    if path.suffix.lower() not in ('.xlsx', '.xlsm', '.docx', '.pptx'):
+        return False
+    try:
+        import zipfile
+        with zipfile.ZipFile(path) as archive:
+            core = archive.read('docProps/core.xml').decode('utf-8', errors='replace')
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+    return GENERATED_MARKER.lower() in core.lower()
+
+
 def _is_ours(path: Path) -> bool:
     """True if `path` looks like something a previous generate() produced."""
     try:
         head = path.read_text(encoding='utf-8', errors='replace')[:4000]
     except (OSError, UnicodeError):
-        return False          # unreadable/binary -> treat as precious
+        return _ooxml_marked(path)      # undecodable -> may still be our workbook
     # Case-insensitive on purpose. The marker sits in a TS comment banner in
     # most assets, but in package.json it is a "description" value, where
     # SHOUTING would read as a mistake. Matching loosely costs nothing and
     # stops the guard blocking an engine's own regenerate over letter case.
-    return GENERATED_MARKER.lower() in head.lower()
+    if GENERATED_MARKER.lower() in head.lower():
+        return True
+    # An .xlsx decodes to mojibake rather than raising, so the fallback above is
+    # never reached for one. Check its properties before declaring it precious.
+    return _ooxml_marked(path)
 
 
 def write(assets: Assets, overwrite: bool = False) -> list[str]:

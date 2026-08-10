@@ -29,7 +29,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
 | Mobile (Mobilewright) | executing — Android emulator + iOS simulator | Playwright-based workspace it emits |
-| Performance (k6) | executing | JSON summary + self-contained HTML report (rendered inline by the emitted script) |
+| Performance (k6) | executing — smoke/load/stress/soak/spike, VUs, iterations, thresholds; Excel scenario matrix like the API framework | JSON summary + self-contained HTML report (rendered inline by the emitted script) |
 | Security (ZAP) | executing | `traditional-html` report per plan |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | `.report.html` digest + jsonl evidence |
 | AI Agentic | executing — safety assertions made falsifiable, 36 promptfoo-derived attack seeds wired (`9f5a6d5`) | cases YAML + runner spec |

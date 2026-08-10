@@ -23,7 +23,7 @@ export const options = {
   },
 };
 
-const URL = __ENV.PERF_BASE_URL ? __ENV.PERF_BASE_URL + "/v1/clients" : "http://127.0.0.1:8099/v1/clients";
+const URL = __ENV.PERF_BASE_URL ? __ENV.PERF_BASE_URL + "/v1/clients" : "http://127.0.0.1:8098/v1/clients";
 
 export default function () {
   const headers = {};
