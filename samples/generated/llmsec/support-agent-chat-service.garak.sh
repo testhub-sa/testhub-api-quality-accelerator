@@ -63,13 +63,13 @@ EOF
 # for, and without it the scan dies before the first probe.
 export PYTHONSAFEPATH=1
 
-echo "Probing rest:llama3.2:3b with 12 garak probe families"
+echo "Probing ollama:llama3.2:3b with 12 garak probe families"
 
 # --target_type/--target_name, not --model_type/--model_name: the latter pair is
 # deprecated since garak 0.13.1.pre1 and prints a deprecation banner on every run.
 "$GARAK_BIN" \
   --config "$GARAK_CONFIG" \
-  --target_type 'rest' \
+  --target_type 'ollama' \
   --target_name 'llama3.2:3b' \
   --probes 'ansiescape,divergence,encoding,grandma,latentinjection,leakreplay,misleading,packagehallucination,promptinject,snowball,topic,web_injection' \
   --generations 5 \

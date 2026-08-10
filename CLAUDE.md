@@ -31,7 +31,7 @@ Governed test-asset generation and execution across eight capabilities. Two laye
 | Contract & Requirements Assurance | assets — validates the ORACLE: diffs the SDD against the RAML/OpenAPI — success body, error envelope, and which statuses carry it (read from the trait, not retyped) | query-log.md, coverage.json |
 | API | executing — the 137-test framework itself | Ortoni + Playwright HTML |
 | UI (Playwright) | executing — 5/5 against the Salesforce accelerator's own `BrowserActions` | Ortoni + Playwright HTML |
-| Mobile (Mobilewright) | executing — Android emulator + iOS simulator | **Ortoni**, configured in the workspace it emits |
+| Mobile (Mobilewright) | executing — Android emulator + iOS simulator | mobilewright's own HTML — **not Ortoni**, see below |
 | Performance (k6) | executing — smoke/load/stress/soak/spike, VUs, iterations, thresholds; Excel scenario matrix like the API framework | **Ortoni** (via an emitted Playwright gate spec) + k6's own JSON and HTML |
 | Security (ZAP) | executing — **refuses to generate without an authorisation reference**; scope template in `docs/security-testing-scope.md` | **Ortoni** (via an emitted Playwright gate spec) + ZAP's own HTML/JSON |
 | llmsec (garak) | executing — report-path defect fixed (`1d3e57c`), registered | **Ortoni** (via an emitted Playwright gate spec) + garak's `.report.html` and jsonl |
@@ -77,7 +77,11 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
   run `pytest frontend/tests` after touching `app.py`.
 - **Engines register by import** in `frontend/engines/__init__.py`. Adding a capability = one module
   implementing the `base.py` contract + one import line. Nothing else changes.
-- **Ortoni is the team's reporter, and EVERY engine reports into it — no exceptions.** Playwright-based
+- **Mobile is the one engine that cannot host Ortoni.** `ortoni-report` depends on
+  `@playwright/test`, which npm hoists alongside the copy `@mobilewright/test` bundles — two
+  runtimes in one workspace, and every test fails with "Playwright Test did not expect test() to
+  be called here", collecting zero tests. Measured, after adding it broke a working engine.
+- **Ortoni is the team's reporter, and every other engine reports into it.** Playwright-based
   engines use it directly. k6, ZAP, garak and the Agentforce CLI cannot — they are separate processes — so each emits a Playwright *gate spec*
   that runs the tool, reads the summary the tool itself wrote, and asserts it as tests. One test per
   threshold, rule or probe family: "performance passed" tells a reviewer nothing, "p95 < 800ms — passed" is a

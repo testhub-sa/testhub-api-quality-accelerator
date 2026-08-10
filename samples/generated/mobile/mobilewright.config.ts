@@ -7,20 +7,12 @@ export default defineConfig({
   deviceName: /Pixel/,
   timeout: 30000,
   testDir: './tests',
-  // Ortoni is the team standard, and mobilewright runs on Playwright, so the
-  // reporter works here unchanged. Mobile then lands in the same report as
-  // every other suite instead of being the one capability read separately.
-  reporter: [
-    ['list'],
-    ['ortoni-report', {
-      open: 'never',
-      folderPath: 'ortoni-report',
-      filename: "settings-android-settings-mobile.html",
-      title: 'TestHub Automation Studio',
-      projectName: 'Mobile Automation',
-      testType: 'Mobile',
-      authorName: 'TestHub Automation Studio',
-      meta: { platform: "android", device: "Pixel" },
-    }],
-  ],
+  // NOT Ortoni here, and this is load-bearing. ortoni-report depends on
+  // @playwright/test, which npm hoists alongside the copy @mobilewright/test
+  // bundles — two Playwright runtimes in one workspace, and every test fails
+  // with "Playwright Test did not expect test() to be called here". Measured,
+  // not assumed: adding it produced exactly that and collected zero tests.
+  // Mobile evidence is the mobilewright HTML report; the unified view is the
+  // job of the evidence layer, not of a reporter this workspace cannot host.
+  reporter: [['list'], ['html', { open: 'never' }]],
 });

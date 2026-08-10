@@ -25,7 +25,14 @@ TestHub assures against it independently.
 *Would change it:* Thabiso confirming the field-level detail actually lives in an IDD or STD, in
 which case the engine's labels follow the artifact people have on their desk.
 
-**Every engine reports into Ortoni.** *2026-08-10.*
+**Mobile reports through mobilewright's own HTML, not Ortoni.** *2026-08-10.*
+`ortoni-report` depends on `@playwright/test`; npm hoists it beside the copy `@mobilewright/test`
+bundles, giving two runtimes in one workspace and the failure the engine's docstring already
+warned about — zero tests collected. Adding Ortoni there broke a previously working engine, which
+is how this was found rather than reasoned.
+*Would change it:* mobilewright exposing a reporter hook that does not pull its own Playwright.
+
+**Every other engine reports into Ortoni.** *2026-08-10.*
 Ortoni is the team's reporter. Playwright-based engines use it directly; k6, ZAP, garak and the
 Agentforce CLI are separate processes, so each emits a Playwright *gate spec* that runs the tool,
 reads the report the tool itself wrote, and asserts it. One test per threshold, rule or probe

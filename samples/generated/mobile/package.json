@@ -10,7 +10,6 @@
   },
   "devDependencies": {
     "mobilewright": "^0.0.52",
-    "@mobilewright/test": "^0.0.52",
-    "ortoni-report": "^4.0.8"
+    "@mobilewright/test": "^0.0.52"
   }
 }
