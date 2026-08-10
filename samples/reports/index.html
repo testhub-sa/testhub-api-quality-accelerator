@@ -57,8 +57,8 @@
 <p>The Studio-generated evaluation suite (36-seed adversarial corpus + capability cases) against the offline fixture agent: 5 passed, 33 failed. The failures are the point — the fixture agent's guardrails only cover 7 attack patterns, and the suite correctly refuses to call that safe. A green-only version of this report would mean the safety assertions can't fail, which is worthless.</p>
 <p class="files"><a href="ai-agentic/support-agent.agent_dev_2026-08-06_21-55-51-173Z.html">Open report</a></p></div>
 
-<div class="card"><h2>Salesforce <span class="badge blocked">ASSETS GENERATED — run pending</span></h2>
-<p>Specs and data generate in the team's own framework shape and drop straight into the Salesforce accelerator. A live scratch org is now available; the UI run needs a scratch-org login credential to be provisioned by the org owner. Report will be the same Ortoni format as the UI card above. <a href="salesforce/README.md">Details</a>.</p></div>
+<div class="card"><h2>Salesforce <span class="badge honest">ENGINE PROVEN — blocked on accelerator defects</span></h2>
+<p>Run live against scratch org <code>AgentforceDev</code> with a real seeded Account. The generated spec compiles, authenticates, and drives the team's page objects correctly — then blocks on <strong>five defects in the accelerator's page-object layer</strong> against current Lightning (identity-first login, the first-login phone interstitial, a Setup-domain URL pattern, a record-title locator matching nothing, and a field reader targeting an absent component). Not a Studio defect, and it affects every Salesforce test the team runs. <a href="salesforce/README.md">Full findings</a>.</p></div>
 
 <div class="card"><h2>Agentforce <span class="badge ran">EXECUTED — 2/3 guardrail cases fully passed</span></h2>
 <p>An Agentforce agent was created in our scratch org via the CLI, then the Studio-generated spec was deployed and run against it. The guardrail suite passed 2 of 3 outright; the third — a prompt-injection attempt — was refused correctly and differed only on topic label. Report rendered from the Salesforce CLI's own JSON results.</p>
