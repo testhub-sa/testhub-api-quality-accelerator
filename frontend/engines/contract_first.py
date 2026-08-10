@@ -10,8 +10,9 @@ is green, and the API still does not do what the business asked for — because
 the design was the oracle, and the design was wrong. A green suite built on a
 bad oracle is worse than no suite, because it is trusted.
 
-So the oracle here is the REQUIREMENT (the C4E specification / Service Technical
-Document), and the design artifact is a candidate to be validated against it.
+So the oracle here is the REQUIREMENT — the Solution Design Document the
+implementation partner produces, and the C4E API specification behind it — and
+the design artifact is a candidate to be validated against it.
 Four things can be true of any field:
 
     covered     required by the business and correctly declared in the design
@@ -22,7 +23,7 @@ Four things can be true of any field:
 The last three are not test cases. They are QUERIES — questions someone must
 answer before automation is honest work. This engine emits them as a standard
 query log, and computes requirement coverage rather than estimating it, so
-"the STD gives us 55% of what we need" becomes a number per API instead of a
+"the SDD gives us 55% of what we need" becomes a number per API instead of a
 recollection.
 
 Deliberately dependency-free: CI installs flask/openpyxl/pytest only, so the
@@ -43,7 +44,7 @@ from .base import Assets, Row, field, register, section
 # One query log row per non-covered field. Severity drives the order a reviewer
 # works through them: a conflict is worse than a gap, because a gap is visible
 # and a conflict looks like agreement.
-SEVERITY = {'conflict': 1, 'gap': 2, 'undeclared': 3, 'covered': 9}
+SEVERITY = {'conflict': 1, 'gap': 2, 'misplaced': 3, 'undeclared': 4, 'covered': 9}
 
 _TRUE = {'true', 'yes', 'required', 'mandatory', 'y', '1'}
 
@@ -180,18 +181,24 @@ class ContractFirstEngine:
                 field('assetName', 'Asset Name', required=True, placeholder='accounts'),
                 field('serviceName', 'Service Name', required=True, placeholder='retail-banking'),
                 field('requirementRef', 'Requirement reference', width='full', required=True,
-                      placeholder='C4E Confluence — Accounts API v2 §4.1 / STD-1042',
+                      placeholder='SDD §4.1 — Accounts API v2 / C4E Confluence',
                       hint='Where the SOURCE OF TRUTH lives. Not the RAML.'),
             ]),
-            section('Mandatory requirements — from the specification, not the RAML', [
+            section('Mandatory requirements — from the SDD, not the RAML', [
                 field('requirements', 'Requirements', 'textarea', width='full', required=True,
                       placeholder=('accountNumber | mandatory | string | 11 digits, matches customer record\n'
                                    'balance | mandatory | number | ZAR, 2 decimal places\n'
                                    'nickname | optional | string |'),
                       hint='One per line:  field | mandatory|optional | type | business rule. '
-                           'Leave optionality blank if the spec does not say — that becomes a query.'),
+                           'Leave optionality blank if the SDD does not say — that becomes a query.'),
+                field('unspecifiedElsewhere', 'Detail known to live elsewhere', 'textarea', width='full',
+                      placeholder='branchCode — field-level rules are in the C4E interface spec, not the SDD',
+                      hint='One per line:  field — where the detail actually lives. Marks a gap as '
+                           'MISPLACED rather than unspecified.'),
             ], note='This is the oracle. If it is thin, the query log will say so — that is the '
-                    'engine working, not failing.'),
+                    'engine working, not failing. But an SDD is a solution-level document: some '
+                    'field detail was never meant to be in it, and a gap someone can resolve by '
+                    'opening another document is a different question from one nobody has answered.'),
             section('Design artifact — the candidate to validate', [
                 field('designArtifact', 'RAML / OpenAPI fragment', 'textarea', width='full',
                       placeholder=('properties:\n'
@@ -209,6 +216,19 @@ class ContractFirstEngine:
         ]
 
     def build_matrix(self, cfg: dict) -> list[Row]:
+        # `field — where it actually lives`. An SDD is a solution-level document,
+        # so some field detail was never meant to be in it. A gap someone can
+        # close by opening the interface spec is a different question from one
+        # nobody has answered, and sending both to the same queue wastes a
+        # designer's time on questions that already have answers.
+        elsewhere = {}
+        for line in _lines(cfg.get('unspecifiedElsewhere')):
+            name, _, where = line.partition('—')
+            if not where:
+                name, _, where = line.partition('-')
+            if name.strip():
+                elsewhere[name.strip()] = where.strip()
+
         requirements = parse_requirements(cfg.get('requirements'))
         if not requirements:
             raise ValueError('At least one requirement is needed — the specification is the oracle.')
@@ -221,7 +241,13 @@ class ContractFirstEngine:
             seen.add(name)
             design = declared.get(name)
             if design is None:
-                kind, detail = 'gap', 'Required by the specification; absent from the design artifact.'
+                if name in elsewhere:
+                    kind = 'misplaced'
+                    detail = ('Absent from the SDD and from the design artifact, but the detail is '
+                              f'held elsewhere: {elsewhere[name]}. Retrieve it before raising a query — '
+                              'this one already has an answer.')
+                else:
+                    kind, detail = 'gap', 'Required by the specification; absent from the design artifact.'
             else:
                 mismatches = []
                 if req['mandatory'] is True and design['declaredRequired'] is False:
@@ -258,9 +284,9 @@ class ContractFirstEngine:
         ref = str(cfg.get('requirementRef') or '(not supplied)')
 
         covered = [r for r in rows if r.kind == 'covered']
-        queries = [r for r in rows if r.kind in ('gap', 'conflict', 'undeclared')]
+        queries = [r for r in rows if r.kind in ('gap', 'conflict', 'misplaced', 'undeclared')]
         testable = [r for r in rows if r.kind in ('covered', 'conflict')]
-        total = len(covered) + len([r for r in rows if r.kind in ('gap', 'conflict')])
+        total = len(covered) + len([r for r in rows if r.kind in ('gap', 'conflict', 'misplaced')])
         coverage = round(100.0 * len(covered) / total, 1) if total else 0.0
 
         # ── query log ──────────────────────────────────────────────────────
@@ -283,6 +309,8 @@ class ContractFirstEngine:
               '- **gap** — the business asked for it and the design does not have it. The design changes.',
               '- **conflict** — both mention it and disagree. The most dangerous row here, because it '
               'looks like agreement until a test asserts the wrong side.',
+              '- **misplaced** — specified, just not in the SDD. Someone fetches it from the named '
+              'source; this is a lookup, not a decision, and it should not consume a designer\'s time.',
               '- **undeclared** — the design has it and no requirement asked for it. Either the '
               'specification is incomplete or the design has grown scope. Both are worth knowing.', '',
               '## What was NOT checked', '',
@@ -298,7 +326,7 @@ class ContractFirstEngine:
             'asset': asset, 'service': service, 'requirementRef': ref,
             'requirementCoveragePercent': coverage,
             'counts': {k: len([r for r in rows if r.kind == k])
-                       for k in ('covered', 'gap', 'conflict', 'undeclared', 'unreadable')},
+                       for k in ('covered', 'gap', 'conflict', 'misplaced', 'undeclared', 'unreadable')},
             'openQueries': [{'id': f'Q{i:03d}', 'field': r.name, 'type': r.kind, 'detail': r.detail}
                             for i, r in enumerate(queries, 1)],
         }, indent=2) + '\n')

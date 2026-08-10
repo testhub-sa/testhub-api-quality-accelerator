@@ -118,7 +118,7 @@ def test_every_engine_marks_what_it_writes(tmp_path):
              ('spec', 'mobile', 'perf', 'security', 'agentforce', 'aiData',
               'llmsec', 'sfSpec', 'sfData', 'data', 'ui', 'contract')}
     CFG = {
-        'contract': {'assetName': 'a', 'serviceName': 's', 'requirementRef': 'STD-1',
+        'contract': {'assetName': 'a', 'serviceName': 's', 'requirementRef': 'SDD-1',
                      'requirements': 'accountNumber | mandatory | string | 11 digits',
                      'designArtifact': 'properties:\n  accountNumber:\n    type: string\n'
                                        '    required: true'},
