@@ -1,10 +1,20 @@
 /**
  * TestHub UI Engine — Element Actions (keyword layer)
  *
- * ⚠ See the alignment note at the top of browserActions.ts. The Salesforce
- * accelerator deleted its `ElementUtil.ts` in commit 44b01f9 (24 Jul) and moved
- * to page objects; this file is TestHub-Studio-owned scaffolding for the generic
- * Web UI engine, not a mirror of the team's current design.
+ * ⚠ See the alignment note at the top of browserActions.ts. This file is
+ * TestHub-Studio-owned scaffolding for the generic Web UI engine.
+ *
+ * PROVENANCE CORRECTED 2026-08-15. This note previously said the accelerator had
+ * "deleted its ElementUtil.ts in 44b01f9 and moved to page objects", and used
+ * that to justify a separate layer. True when written, wrong now: the accelerator
+ * REVERSED that in 7a13c8e ("Extract generic element actions into
+ * ElementUtilActions") and its generic layer is back as
+ * src/utils/elementUtilActions.ts — 31 methods covering the same surface.
+ *
+ * So two generic element layers now exist for one job. The accelerator's is the
+ * one that should survive: they own the framework tier. Treat this file as the
+ * Studio's temporary shim until the naming differences are settled upstream
+ * (see samples/keyword-catalogue.json), not as a parallel design.
  *
  * Contract rule still holds: generated specs call these keywords only, so the
  * implementation can be replaced without touching a single generated test.
