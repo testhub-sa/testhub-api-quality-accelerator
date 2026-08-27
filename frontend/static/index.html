@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TestHub Automation Studio</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 /* ── Design system: ported 1:1 from Lusanda's Automation Studio mock ── */
 *{box-sizing:border-box}
@@ -111,7 +109,7 @@ section.card.collapsed .card-title{margin-bottom:0}
     <label style="display:flex;flex-direction:column;gap:3px;width:auto">
       <span style="font-size:10.5px;font-weight:600;letter-spacing:.09em;color:var(--muted);text-transform:uppercase">Environment</span>
       <select id="f-env" style="width:110px;padding:6px 10px;font-size:12.5px;font-weight:500;background:var(--raised)">
-        <option>MOCK</option><option selected>DEV</option><option>QA</option><option>SIT</option><option>UAT</option>
+        <option>MOCK</option><option selected>DEV</option><option>QA</option><option>SIT</option><option>UAT</option><option>PROD</option>
       </select>
     </label>
     <label style="display:flex;flex-direction:column;gap:3px;width:auto">
@@ -182,6 +180,7 @@ section.card.collapsed .card-title{margin-bottom:0}
               <label><span class="lbl">Test Script</span><input id="p-spec"></label>
               <label><span class="lbl">Test Data (Excel)</span><input id="p-excel"></label>
               <label><span class="lbl">Response</span><input id="p-response"></label>
+              <label><span class="lbl">RAML</span><input id="p-raml"></label>
               <div class="hint" style="margin:-4px 0 12px">Paths are repo-relative and persist in this browser until you change them. <span class="mono">&lt;asset&gt;</span> subfolders are added automatically where applicable.</div>
             </div>
             <div style="display:flex;justify-content:center;padding:0 18px 16px">
@@ -202,6 +201,12 @@ section.card.collapsed .card-title{margin-bottom:0}
               <select id="f-method" class="mono" style="font-weight:600"><option selected>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></label>
             <label><span class="lbl">API Endpoint <span class="req">*</span></span>
               <input id="f-endpoint" placeholder="/clients" class="mono"></label>
+            <label><span class="lbl">Endpoint Type</span>
+              <select id="f-endpointtype" class="mono" title="Internal or external endpoint group. Resolves the base URL for the selected environment from config/env.yaml; the API Endpoint above is appended to it.">
+                <option value="">Default (baseUrl)</option>
+                <option value="internal">Internal</option>
+                <option value="external">External</option>
+              </select></label>
           </div></div>
         </section>
 
@@ -229,7 +234,7 @@ section.card.collapsed .card-title{margin-bottom:0}
           <div class="card-title">Payload<button class="sec-toggle" data-sec="payload" title="Collapse / expand"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button></div>
           <div class="sec-body">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:11px">
-            <span style="font-size:12.5px;font-weight:600;color:var(--label)">Request Headers</span>
+            <span style="font-size:12.5px;font-weight:600;color:var(--label)">Raml Code</span>
             <span style="flex:1"></span>
             <label style="display:flex;align-items:center;gap:7px;width:auto">
               <span style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--muted);text-transform:uppercase">Body Format</span>
@@ -238,6 +243,12 @@ section.card.collapsed .card-title{margin-bottom:0}
               </select>
             </label>
           </div>
+          <div style="margin-bottom:12px">
+            <textarea id="f-raml" spellcheck="false" placeholder="#%RAML 1.0 DataType&#10;type: object&#10;properties:&#10;  name:&#10;    type: string&#10;    required: true&#10;  job:&#10;    type: string&#10;    required: false" style="height:150px;font-family:'IBM Plex Mono',monospace;font-size:13px;resize:vertical"></textarea>
+            <div class="hint">Optional. When entered it is checked against the request payload, drives the Missing / Invalid expected status codes from each property's type and <span class="mono">required</span> flag, and is saved as evidence under <span class="mono" id="hint-raml-path">test-data/raml/&lt;asset&gt;/</span>. Left empty, everything behaves as before.</div>
+            <div id="f-raml-err" style="display:none;margin-top:8px;font-size:12px;color:var(--danger)"></div>
+          </div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin-bottom:8px">Request Headers</div>
           <div id="hdr-json-wrap" style="display:none;margin-bottom:10px">
             <textarea id="hdr-json" spellcheck="false" style="height:110px;font-family:'IBM Plex Mono',monospace;font-size:13px;resize:vertical"></textarea>
             <div id="hdr-json-err" style="display:none;margin-top:8px;font-size:12px;color:var(--danger)"></div>
@@ -350,6 +361,7 @@ section.card.collapsed .card-title{margin-bottom:0}
         <div style="flex:none;display:flex;padding:0 8px;border-bottom:1px solid var(--border);background:var(--chrome)">
           <button class="tab on" data-tab="summary">Summary</button>
           <button class="tab" data-tab="files">Generated Assets</button>
+          <button class="tab" data-tab="results">View Results</button>
         </div>
         <div class="scroll" style="flex:1;overflow-y:auto;padding:16px 18px">
 
@@ -376,6 +388,25 @@ section.card.collapsed .card-title{margin-bottom:0}
                 <span id="file-path" class="mono" style="font-size:11.5px;color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
                 <span class="chip" style="color:var(--success-text);background:rgba(46,173,110,.14)">Generated</span>
               </div>
+            </div>
+          </div>
+
+          <!-- View Results: the last run's own report, inline. Populated only
+               from the report path the runner reports for THIS run — never a
+               stale report lying around (see EVID-1 in app.py). -->
+          <div id="tab-results" style="display:none">
+            <div id="results-empty" style="display:flex;align-items:center;gap:12px;padding:18px;background:var(--canvas);border:1px dashed var(--border-3);border-radius:12px">
+              <span style="font-size:12.5px;color:var(--muted)">No results yet. Run a suite from <b style="color:var(--accent-text-2)">Generated Assets</b>, and its report appears here when it finishes.</span>
+            </div>
+            <div id="results-view" style="display:none;flex-direction:column;height:calc(100vh - 240px);min-height:520px;gap:10px">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span id="results-verdict" class="chip mono" style="font-weight:700"></span>
+                <span id="results-summary" style="font-size:12.5px;color:var(--text-sec)"></span>
+                <span style="flex:1"></span>
+                <span id="results-name" class="mono" style="font-size:11px;color:var(--muted);max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+                <a id="results-fullscreen" class="btn" style="font-size:12px" title="Open the report full screen">Full screen ↗</a>
+              </div>
+              <iframe id="results-frame" title="Last run report" style="flex:1;width:100%;border:1px solid var(--border-3);border-radius:12px;background:#fff"></iframe>
             </div>
           </div>
         </div>
@@ -658,6 +689,41 @@ const NEG_RULES = {
   unsupportedStatus: 405,
 };
 
+// Minimal RAML DataType field reader for the PREVIEW only. generator.py's
+// parse_raml_datatype is authoritative for what actually gets generated; this
+// just keeps the Derived Scenarios' Missing/Invalid codes honest on screen.
+// Returns { field: { type, required } } or null.
+const RAML_STRINGLY = new Set(['string','any','file','nil']);
+function parseRamlFields(text) {
+  if (!text || !/properties\s*:/.test(text)) return null;
+  const lines = text.replace(/\r/g,'').split('\n');
+  let inProps = false, propIndent = -1, cur = null, curIndent = -1;
+  const out = {};
+  for (const line of lines) {
+    if (/^\s*#/.test(line) || !line.trim()) continue;
+    const m = line.match(/^(\s*)([A-Za-z0-9_$?-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const indent = m[1].length, key = m[2], val = (m[3]||'').trim();
+    if (!inProps) { if (key === 'properties') { inProps = true; propIndent = indent; } continue; }
+    if (indent <= propIndent) { inProps = false; cur = null; continue; }
+    if (cur === null || indent <= curIndent) {
+      let name = key, required = true;
+      if (name.endsWith('?')) { name = name.slice(0,-1); required = false; }
+      let type = 'string';
+      if (val.startsWith('{')) {
+        const tm = val.match(/type\s*:\s*['"]?([A-Za-z0-9_|\[\] ]+)/); if (tm) type = tm[1];
+        const rm = val.match(/required\s*:\s*(true|false)/); if (rm) required = rm[1] === 'true';
+      } else if (val) { type = val; }
+      type = String(type).split('|')[0].replace('[]','').trim().toLowerCase();
+      out[name] = { type, required };
+      cur = name; curIndent = indent;
+    } else {
+      if (key === 'type') out[cur].type = val.split('|')[0].replace('[]','').trim().toLowerCase();
+      else if (key === 'required') out[cur].required = /true/i.test(val);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 function buildNegativeRows(base, carriesBody) {
   const rows = [];
   const svc = base.name;
@@ -667,9 +733,17 @@ function buildNegativeRows(base, carriesBody) {
   const mk = (label, over) => ({ ...base, name: svc + ' - ' + label, __expectedJson: undefined, expectedFile: '', contractFile: '', ...over });
   if (carriesBody && payload) {
     for (const r of NEG_RULES.payload) rows.push(mk(r.label, { expectedStatus: r.status, payloadMutation: r.key }));
+    const raml = parseRamlFields(($('f-raml') || {}).value);
+    const happy = base.expectedStatus;
     if (typeof payload === 'object')   // per-field rows need fields — XML (raw string) payloads skip them
-      for (const f of Object.keys(payload)) for (const r of NEG_RULES.perField)
-        rows.push(mk(r.label(f), { expectedStatus: r.status, payloadMutation: r.key + ':' + f }));
+      for (const f of Object.keys(payload)) for (const r of NEG_RULES.perField) {
+        let st = r.status;
+        if (raml && raml[f]) {
+          if (r.key === 'missingField') st = raml[f].required ? 400 : happy;
+          else if (r.key === 'invalidField') st = RAML_STRINGLY.has(raml[f].type) ? happy : 400;
+        }
+        rows.push(mk(r.label(f), { expectedStatus: st, payloadMutation: r.key + ':' + f }));
+      }
     for (const a of NEG_RULES.accept)
       rows.push(mk(a.label, { expectedStatus: a.status, headers: { ...(base.headers || {}), Accept: a.value } }));
     rows.push(mk(NEG_RULES.contentType.label, { expectedStatus: NEG_RULES.contentType.status, headers: { ...(base.headers || {}), 'Content-Type': 'text/plain' } }));
@@ -765,6 +839,7 @@ const DEFAULT_PATHS = {
   spec:     'src/tests',                 // + /<asset>/  (Thabiso testDir)
   excel:    'test-data/excel',
   response: 'test-data/json',            // + /<asset>/  (Thabiso convention)
+  raml:     'test-data/raml',            // + /<asset>/  RAML DataType evidence
 };
 let paths = { ...DEFAULT_PATHS };
 try { const sp = JSON.parse(localStorage.getItem('thub-studio-paths-v2') || 'null'); if (sp) paths = { ...DEFAULT_PATHS, ...sp }; } catch {}
@@ -845,6 +920,10 @@ function buildBaseRow() {
     authType: $('f-auth').value || undefined,
     headers: Object.keys(headersObj()).length ? headersObj() : undefined,
   };
+  // Endpoint Type -> the row's `service` column. Config.getServiceUrl(row.service)
+  // resolves it to the internal/external base URL for the selected environment;
+  // left empty, the row falls back to baseUrl (offline example behaviour).
+  { const et = ($('f-endpointtype') || {}).value; if (has(et)) row.service = et; }
   if (has($('f-maxms').value)) row.maxResponseMs = parseInt($('f-maxms').value, 10);
   if (carriesBody() && payload.ok && payload.val !== undefined) {
     row.__requestJson = payload.val;
@@ -1044,12 +1123,14 @@ function refresh() {
 function assetManifest(asset, rows) {
   const hasBody = rows.some(r => r.requestBodyFile);
   const hasExpected = rows.some(r => r.__expectedJson);
+  const hasRaml = has(($('f-raml') || {}).value);
   const f = [];
   f.push({ tag:'XLS', bg:'#1D6F42', fg:'#fff', name: asset + '-tests.xlsx', cat:'Test Data Sheet', desc: rows.length + ' row' + (rows.length===1?'':'s') + ' — execution metadata, scenarios and assertions', path: cleanPath(paths.excel) + '/' + asset + '-tests.xlsx' });
   if (hasBody) f.push({ tag:'{ }', bg:'rgba(76,158,240,.12)', fg:'#5AA6F5', bd:'1px solid rgba(76,158,240,.4)', name: asset + '.json', cat:'Request Payload', desc:'API request payload, wired via requestBodyFile', path: cleanPath(paths.request) + '/' + asset + '/' + asset + '.json' });
   if (hasExpected) f.push({ tag:'{ }', bg:'rgba(46,173,110,.12)', fg:'#4FD98C', bd:'1px solid rgba(46,173,110,.4)', name: asset + '.json', cat:'Response Payload', desc:'Expected response for SmartComparator validation', path: cleanPath(paths.response) + '/' + asset + '/' + asset + '.json' });
   if (hasExpected) f.push({ tag:'YML', bg:'rgba(167,139,250,.12)', fg:'#A78BFA', bd:'1px solid rgba(167,139,250,.4)', name: asset + '.yaml', cat:'OpenAPI Contract', desc:'Schema validation contract, generated from the expected response', path:'contracts/openapi/' + asset + '.yaml' });
   f.push({ tag:'TS', bg:'#2C6BB8', fg:'#fff', name: asset + '.test.ts', cat:'Test Specification', desc:'One dynamic Playwright spec — every Excel row becomes a report test', path: cleanPath(paths.spec) + '/' + journey() + '/' + asset + '.test.ts' });
+  if (hasRaml) f.push({ tag:'RAML', bg:'rgba(226,177,90,.12)', fg:'#E2B15A', bd:'1px solid rgba(226,177,90,.4)', name: asset + '.raml', cat:'RAML DataType', desc:'Request-body contract — drives the Missing/Invalid expected codes; saved as evidence', path: cleanPath(paths.raml) + '/' + asset + '/' + asset + '.raml' });
   f.push({ tag:'TXT', bg:'rgba(255,255,255,.06)', fg:'var(--text-sec)', bd:'1px solid var(--border-3)', name:'README-UNPACK.txt', cat:'Setup Instructions', desc:'Unzip at the accelerator root — folders map 1:1', path:'README-UNPACK.txt' });
   return f;
 }
@@ -1110,10 +1191,10 @@ function renderRail() {
 }
 
 // ── wiring ──
-['f-asset','f-svcname','f-endpoint','f-status','f-maxms','f-payload','f-expected'].forEach(id => $(id).addEventListener('input', refresh));
+['f-asset','f-svcname','f-endpoint','f-status','f-maxms','f-payload','f-expected','f-raml'].forEach(id => { const el=$(id); if (el) el.addEventListener('input', refresh); });
 ['mft-url','mft-user','mft-pass','mft-file'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', refresh); });
 { const el = $('f-binary'); if (el) el.addEventListener('input', refresh); }
-['f-method','f-auth','f-env','f-bodyfmt'].forEach(id => $(id).addEventListener('change', refresh));
+['f-method','f-auth','f-env','f-bodyfmt','f-endpointtype'].forEach(id => $(id).addEventListener('change', refresh));
 
 // Meeting 21 Jul — body format drives the headers: JSON ⇄ XML switches
 // Content-Type and Accept together, both in the table and the JSON view.
@@ -1160,14 +1241,14 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', e => 
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
   e.currentTarget.classList.add('on');
   const tab = e.currentTarget.dataset.tab;
-  ['summary','configure','files'].forEach(t => {
+  ['summary','configure','files','results'].forEach(t => {
     const el = document.getElementById('tab-' + t);
     if (el) el.style.display = tab === t ? 'block' : 'none';
   });
 }));
 $('save-draft').addEventListener('click', () => {
   try {
-    const draft = { asset:$('f-asset').value, svc:$('f-svcname').value, method:method(), endpoint:$('f-endpoint').value, auth:$('f-auth').value, status:$('f-status').value, maxms:$('f-maxms').value, payload:$('f-payload').value, expected:$('f-expected').value, getbody:$('f-getbody').checked, headers, scenarios, env:$('f-env').value };
+    const draft = { asset:$('f-asset').value, svc:$('f-svcname').value, method:method(), endpoint:$('f-endpoint').value, auth:$('f-auth').value, status:$('f-status').value, maxms:$('f-maxms').value, payload:$('f-payload').value, expected:$('f-expected').value, getbody:$('f-getbody').checked, headers, scenarios, env:$('f-env').value, endpointType:($('f-endpointtype')||{}).value, raml:($('f-raml')||{}).value };
     localStorage.setItem('thub-studio-draft', JSON.stringify(draft));
     $('save-draft').textContent = 'Saved ✓'; setTimeout(()=>$('save-draft').textContent='Save Draft', 1400);
   } catch { toast('Draft could not be saved in this browser'); }
@@ -1675,6 +1756,8 @@ try {
     $('f-maxms').value=d.maxms||''; $('f-payload').value=d.payload||''; $('f-expected').value=d.expected||'';
     $('f-getbody').checked=!!d.getbody; if (Array.isArray(d.headers)) headers=d.headers;
     if (d.scenarios) scenarios=d.scenarios; if (d.env) $('f-env').value=d.env;
+    if ($('f-endpointtype') && d.endpointType) $('f-endpointtype').value=d.endpointType;
+    if ($('f-raml') && d.raml) $('f-raml').value=d.raml;
   }
 } catch {}
 
@@ -1702,13 +1785,15 @@ function fillPathsForm() {
   $('p-spec').value = paths.spec;
   $('p-excel').value = paths.excel;
   $('p-response').value = paths.response;
+  if ($('p-raml')) $('p-raml').value = paths.raml;
 }
-function refreshPathHints() { const el = document.getElementById('hint-req-path'); if (el) el.textContent = cleanPath(paths.request) + '/'; }
+function refreshPathHints() { const el = document.getElementById('hint-req-path'); if (el) el.textContent = cleanPath(paths.request) + '/'; const rp = document.getElementById('hint-raml-path'); if (rp) rp.textContent = cleanPath(paths.raml) + '/<asset>/'; }
 $('btn-paths').addEventListener('click', () => { fillPathsForm(); $('paths-overlay').classList.add('open'); });
 $('paths-close').addEventListener('click', () => $('paths-overlay').classList.remove('open'));
 $('paths-overlay').addEventListener('click', e => { if (e.target === $('paths-overlay')) $('paths-overlay').classList.remove('open'); });
 $('paths-save').addEventListener('click', () => {
   paths = {
+    raml:     cleanPath(($('p-raml')||{}).value) || DEFAULT_PATHS.raml,
     request:  cleanPath($('p-request').value)  || DEFAULT_PATHS.request,
     spec:     cleanPath($('p-spec').value) || DEFAULT_PATHS.spec,
     excel:    cleanPath($('p-excel').value)     || DEFAULT_PATHS.excel,
@@ -1734,6 +1819,7 @@ refreshPathHints();
       endpoint: $('f-endpoint').value.trim(),
       authType: $('f-auth').value || 'apikey',
       environment: $('f-env').value,
+      endpointType: ($('f-endpointtype')||{}).value || undefined,
       bodyFormat: bodyFmt(),
       headers: headersObj(),
       requestPayload: bodyFmt() === 'FORM' || bodyFmt() === 'URLENCODED'
@@ -1751,6 +1837,7 @@ refreshPathHints();
       getBody: $('f-getbody').checked,
       positive: scenarios.positive,
       negative: scenarios.negative,
+      raml: ($('f-raml') || {}).value || undefined,
       paths: { ...paths },
     };
   }
@@ -1882,23 +1969,64 @@ Output of  npx cross-env ENVIRONMENT=&lt;env&gt; playwright test &lt;spec&gt;  s
       if (!j.ok) { write('[runner] ' + (j.error||'failed to start'), '#F0483E'); $('run-exec').disabled = false; $('run-stop').style.display='none'; return; }
       currentRun = j.runId;
       es = new EventSource('/api/run/' + currentRun + '/stream');
-      es.onmessage = e => { try { write(JSON.parse(e.data).line); } catch {} };
+      let runStats = { passed: null, failed: null };
+      es.onmessage = e => { try {
+        const line = JSON.parse(e.data).line; write(line);
+        const mp = /(\d+)\s+passed/i.exec(line); if (mp) runStats.passed = +mp[1];
+        const mf = /(\d+)\s+failed/i.exec(line); if (mf) runStats.failed = +mf[1];
+      } catch {} };
       es.addEventListener('end', e => {
-        let code = -1, report = null;
-        try { const d = JSON.parse(e.data); code = d.exit; report = d.report; } catch {}
+        let code = -1, report = null, reportLabel = 'Report';
+        try {
+          const d = JSON.parse(e.data);
+          code = d.exit; report = d.report; reportLabel = d.reportLabel || reportLabel;
+        } catch {}
         write('');
         write(code === 0 ? '── All tests completed · exit 0 ──' : '── Run finished · exit ' + code + ' ──',
               code === 0 ? '#4FD98C' : '#F0483E');
-        // Open the Ortoni HTML report automatically once the run completes
-        const q = new URLSearchParams({ root: repoRoot || '' });
-        if (report) q.set('path', report);
-        const reportUrl = '/api/report?' + q.toString();
+        // Every framework opens ITS OWN standard report: Ortoni for the
+        // Playwright-native suites, and k6's, ZAP's, garak's or mobilewright's own
+        // HTML for the tools that cannot host Ortoni. A run that produced no report
+        // now SAYS so. It used to fall through to /api/report with no path, which
+        // served the newest Ortoni HTML lying around, so a k6 run displayed some
+        // earlier Playwright run's report as its evidence.
         write('');
-        // Load it INLINE. window.open() from here is a popup — this handler runs
-        // on an EventSource event, not a click — so the browser blocks it and the
-        // report never appears. An iframe on our own origin always loads.
-        showReport(reportUrl, report);
-        write('Report opened — press Esc or ✕ to close it.', '#7F9CC4');
+        // Feed the View Results tab from THIS run's report path only. No stale
+        // report is ever shown (EVID-1): if the run named none, the tab says so.
+        const rv = document.getElementById('results-view');
+        const re = document.getElementById('results-empty');
+        if (report) {
+          const reportUrl = '/api/report?' + new URLSearchParams({ path: report }).toString();
+          const frame = document.getElementById('results-frame');
+          if (frame) frame.src = reportUrl;
+          const verdict = document.getElementById('results-verdict');
+          if (verdict) {
+            const ok = code === 0;
+            verdict.textContent = ok ? 'PASS' : 'FAIL';
+            verdict.style.background = ok ? 'rgba(46,173,110,.16)' : 'rgba(240,72,62,.16)';
+            verdict.style.color = ok ? 'var(--success-text)' : '#F0483E';
+          }
+          const sum = document.getElementById('results-summary');
+          if (sum) {
+            const bits = [];
+            if (runStats.passed != null) bits.push(runStats.passed + ' passed');
+            if (runStats.failed != null) bits.push(runStats.failed + ' failed');
+            sum.textContent = (bits.join(' · ') || (reportLabel + ' report')) + ' · exit ' + code;
+          }
+          const nm = document.getElementById('results-name');
+          if (nm) nm.textContent = report.split('/').pop();
+          const fs = document.getElementById('results-fullscreen');
+          if (fs) { fs.href = reportUrl; fs.target = '_blank'; fs.rel = 'noopener'; }
+          if (rv) rv.style.display = 'flex';
+          if (re) re.style.display = 'none';
+          const rtab = document.querySelector('[data-tab="results"]');
+          if (rtab) rtab.click();
+          write(reportLabel + ' results are in the View Results tab.', '#7F9CC4');
+        } else {
+          if (rv) rv.style.display = 'none';
+          if (re) re.style.display = 'flex';
+          write('This run produced no ' + reportLabel + ' report.', 'var(--warn-text)');
+        }
         es.close(); es = null; currentRun = null;
         $('run-exec').disabled = false; $('run-stop').style.display = 'none';
       });

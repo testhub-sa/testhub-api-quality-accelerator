@@ -16,7 +16,10 @@ consistently across the excel sheet and the .data.ts.
 """
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import time as _perf
 from pathlib import Path
 
@@ -244,6 +247,141 @@ def _cell(v):
         return json.dumps(v)
     return v
 
+# ───────────────────────── RAML DataType ─────────────────────────
+#
+# A RAML 1.0 DataType describes the request body: which properties exist, their
+# type, and whether each is required. When the user supplies one, it drives the
+# negative-matrix expected status codes so the sheet matches what a
+# contract-compliant API actually returns:
+#
+#   missing a required property   -> 400   (the property is absent, see
+#                                          missingField() in the emitted .data.ts)
+#   missing an optional property  -> happy (omitting it is allowed)
+#   invalid value, type string    -> happy ('defect' is a valid string)
+#   invalid value, non-string     -> 400   ('defect' violates number/boolean/…)
+#
+# Only `type` and `required` are evaluated. Constraints such as enum, pattern,
+# minLength and format are NOT checked here, so a `string` with an `enum` gets
+# the happy code in the sheet even though a real API may return 400 — state that
+# limit rather than let it surprise someone.
+
+# 'defect' (the invalid-field probe value) is a valid instance of these types,
+# so an invalid-value row for such a field expects the happy code, not 400.
+_RAML_STRINGLY_TYPES = {'string', 'any', 'file', 'nil'}
+
+
+def parse_raml_datatype(text: str) -> dict:
+    """Parse a RAML 1.0 DataType into {property: {'type': str, 'required': bool}}.
+
+    The `#%RAML 1.0 DataType` first line is a YAML comment, so safe_load ignores
+    it — no stripping needed. Raises ValueError on anything that is not a usable
+    DataType so the caller can surface it rather than emit a sheet from a spec it
+    could not read.
+    """
+    import yaml
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f'RAML is not valid YAML: {exc}')
+    if not isinstance(doc, dict):
+        raise ValueError('RAML DataType must be a YAML mapping with a `properties` block')
+
+    props = doc.get('properties')
+    # A bare `type: object` with no properties carries no field contract.
+    if not isinstance(props, dict):
+        raise ValueError('RAML DataType has no `properties` map')
+
+    out = {}
+    for raw_name, spec in props.items():
+        name = str(raw_name)
+        # RAML shorthand: a trailing '?' on the property name means optional.
+        required = True                     # RAML 1.0 default: properties are required
+        if name.endswith('?'):
+            name = name[:-1]
+            required = False
+
+        if spec is None:
+            ptype = 'string'                # `name:` alone -> string
+        elif isinstance(spec, str):
+            ptype = spec                    # `name: string` shorthand
+        elif isinstance(spec, dict):
+            ptype = str(spec.get('type', 'string'))
+            if 'required' in spec:          # explicit wins over the '?' suffix
+                required = bool(spec['required'])
+        else:
+            raise ValueError(f'property "{name}" has an unreadable definition')
+
+        # Normalise: 'string[]' / union 'string | nil' -> base token for our
+        # coarse type check. We only need "is this stringly?".
+        base = ptype.replace('[]', '').split('|')[0].strip().lower()
+        out[name] = {'type': base, 'required': required}
+
+    if not out:
+        raise ValueError('RAML DataType `properties` map is empty')
+    return out
+
+
+def raml_conformance_errors(spec: dict, payload) -> list:
+    """Compare the sample request payload against the RAML spec.
+
+    Returns a list of human-readable problems: a required property missing from
+    the payload, a value whose JSON type contradicts the declared type, or a
+    payload key the RAML does not declare. Empty list means they agree.
+    """
+    errors = []
+    if not isinstance(payload, dict):
+        return ['the request payload is not a JSON object, so it cannot be '
+                'checked against the RAML']
+
+    for name, p in spec.items():
+        if p['required'] and name not in payload:
+            errors.append(f'required property "{name}" is missing from the '
+                          f'request payload')
+        if name in payload and not _value_matches_raml_type(payload[name], p['type']):
+            errors.append(f'property "{name}" is {p["type"]} in the RAML but '
+                          f'the payload value {payload[name]!r} is not')
+
+    declared = set(spec)
+    for key in payload:
+        if key not in declared:
+            errors.append(f'payload key "{key}" is not declared in the RAML')
+    return errors
+
+
+def _value_matches_raml_type(value, raml_type: str) -> bool:
+    """Coarse JSON-value/RAML-type agreement, enough to catch a real mismatch."""
+    t = raml_type.lower()
+    if t in _RAML_STRINGLY_TYPES:
+        return True                         # string/any accept anything sane
+    if t in ('number', 'integer'):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if t == 'boolean':
+        return isinstance(value, bool)
+    if t in ('object',):
+        return isinstance(value, dict)
+    if t in ('array',):
+        return isinstance(value, list)
+    return True                             # unknown type -> don't block
+
+
+def raml_missing_status(spec: dict, field: str, default) -> str:
+    """Expected code for a 'Missing <field>' row: 400 if required, else happy."""
+    if not spec or field not in spec:
+        return default
+    return '400' if spec[field]['required'] else default
+
+
+def raml_invalid_status(spec: dict, field: str, default) -> str:
+    """Expected code for an 'Invalid <field>' row.
+
+    The probe value is the string 'defect'. It satisfies a stringly type (happy
+    code) and violates number/boolean/object/array (400).
+    """
+    if not spec or field not in spec:
+        return default
+    return default if spec[field]['type'] in _RAML_STRINGLY_TYPES else '400'
+
+
 # ───────────────────────── scenario matrix ─────────────────────────
 
 INVALID_ACCEPTS = [
@@ -344,12 +482,20 @@ def build_matrix(cfg, fields, create_method):
         return cols, rows
 
     # ── json / xml — permissive shared shape ──────────────────────────────────
+    # A RAML DataType, when supplied, sets the expected code for the per-field
+    # missing/invalid rows. Absent (raml_spec is None), `st` stays the happy
+    # status and the rows are byte-identical to before.
+    raml_spec = cfg.get('ramlSpec')
     rows.append(row('Mandatory Only', pm='mandatoryOnly'))                         # 201
     rows.append(row('Empty Payload', pm='emptyPayload'))                           # 201
-    rows.append(row('Missing Name', pm='missingField', vals={**base_vals, f0: ''}))
-    rows.append(row('Missing Job',  pm='missingField', vals={**base_vals, f1: ''}))
-    rows.append(row('Invalid Name', pm='invalidField', vals={**base_vals, f0: 'defect'}))
-    rows.append(row('Invalid Job',  pm='invalidField', vals={**base_vals, f1: 'defect'}))
+    rows.append(row('Missing Name', pm='missingField', vals={**base_vals, f0: ''},
+                    st=raml_missing_status(raml_spec, f0, status)))
+    rows.append(row('Missing Job',  pm='missingField', vals={**base_vals, f1: ''},
+                    st=raml_missing_status(raml_spec, f1, status)))
+    rows.append(row('Invalid Name', pm='invalidField', vals={**base_vals, f0: 'defect'},
+                    st=raml_invalid_status(raml_spec, f0, status)))
+    rows.append(row('Invalid Job',  pm='invalidField', vals={**base_vals, f1: 'defect'},
+                    st=raml_invalid_status(raml_spec, f1, status)))
     if fmt == 'xml':
         rows.append(row('Invalid XML', pm='invalidJson'))                          # malformed XML → 201 (sheet)
     else:
@@ -372,6 +518,37 @@ def build_matrix(cfg, fields, create_method):
     return cols, rows
 
 # ───────────────────────── file writers ─────────────────────────
+
+def _obfuscate_spec(path: Path) -> None:
+    """Minify a generated .test.ts in place, when THUB_OBFUSCATE_SPEC=1.
+
+    Uses esbuild (the client's own, or npx) to strip comments and collapse the
+    spec while keeping test names intact so the Ortoni report stays readable.
+    esbuild emits JS, which is valid inside a .test.ts and still runs under
+    Playwright. Never fails generation: if esbuild is not available or errors,
+    the spec is left readable rather than half-written.
+    """
+    esbuild = shutil.which('esbuild')
+    cmd = [esbuild] if esbuild else ['npx', '--yes', 'esbuild']
+    cmd += ['--loader=ts', '--minify', '--keep-names', '--legal-comments=none']
+    try:
+        src = path.read_text(encoding='utf-8')
+        out = subprocess.run(cmd, input=src, capture_output=True, text=True,
+                             timeout=60, cwd=str(path.parent))
+        code = (out.stdout or '').strip()
+        # Only accept a plausible result: non-empty and still importing the
+        # framework. Anything else means esbuild did not do what we expect, so
+        # keep the readable spec.
+        if out.returncode == 0 and len(code) > 40 and 'import' in code:
+            # Minified JS-in-.ts loses the type annotations, so a project-wide
+            # `tsc` would report implicit-any on it. Playwright runs the spec
+            # through its own transpiler and never typechecks, so // @ts-nocheck
+            # keeps `tsc` green on the obfuscated file without changing what
+            # runs.
+            path.write_text('// @ts-nocheck\n' + code + '\n', encoding='utf-8')
+    except Exception:
+        pass  # leave the spec readable; obfuscation is best-effort
+
 
 def write_excel(path: Path, sheet: str, cols, rows):
     """
@@ -609,7 +786,7 @@ test.describe('{tag} Excel Driven API Tests', () => {{
                 //--------------------------------------------
                 // Base URL
                 //--------------------------------------------
-                const baseUrl = Config.getServiceUrl(row.service);
+                const baseUrl = Config.getServiceUrl(row.Service ?? row.service);
                 //--------------------------------------------
                 // Authentication
                 //--------------------------------------------
@@ -1527,6 +1704,7 @@ def generate(payload: dict) -> dict:
     p_test = Path(paths.get('spec')     or 'src/tests')
     p_xls  = Path(paths.get('excel')    or 'test-data/excel')
     p_resp = Path(paths.get('response') or 'test-data/json')
+    p_raml = Path(paths.get('raml')     or 'test-data/raml')
 
     # payload fields — lenient parse, duplicate keys renamed Field, Field_1 …
     fmt = (payload.get('bodyFormat') or 'JSON').lower()
@@ -1657,11 +1835,46 @@ def generate(payload: dict) -> dict:
     # whose request body is XML but whose response is JSON) — a non-JSON Accept is
     # then a genuine 406 negative in the matrix.
     default_accept = 'application/json'
+    # ── RAML DataType (optional) ─────────────────────────────────────────
+    # Drives the negative-matrix expected codes and is saved as evidence.
+    # Absent, nothing here changes and generation is byte-identical.
+    raml_text = (payload.get('raml') or '').strip()
+    raml_spec = None
+    raml_out = None
+    if raml_text:
+        try:
+            raml_spec = parse_raml_datatype(raml_text)
+        except ValueError as exc:
+            return {'ok': False, 'error': f'RAML: {exc}'}
+        # Compare the RAML against the sample request payload (JSON bodies).
+        # A payload that contradicts its own contract is blocked here rather
+        # than silently turned into a sheet.
+        if fmt not in ('xml',) and raw_payload.strip():
+            try:
+                _payload_obj = json.loads(raw_payload)
+            except Exception:
+                _payload_obj = None
+            if isinstance(_payload_obj, dict):
+                _errs = raml_conformance_errors(raml_spec, _payload_obj)
+                if _errs:
+                    return {'ok': False,
+                            'error': 'RAML does not match the request payload: '
+                                     + '; '.join(_errs)}
+        raml_out = raml_text if raml_text.endswith('\n') else raml_text + '\n'
+
+    raml_dir = p_raml / asset
+    raml_file = raml_dir / f'{service}.raml'
+    raml_rel = str(raml_file).replace('\\', '/') if raml_out is not None else ''
+
     cfg = {
         'assetName': asset,
         'serviceName': service,
+        'ramlSpec': raml_spec,          # None unless a RAML DataType was supplied
+        'ramlFileRel': raml_rel,
         'method': method,
         'bodyFormat': fmt,
+        # internal / external endpoint group -> the row's Service column
+        'endpointType': (payload.get('endpointType') or '').strip().lower(),
         'endpoint': payload.get('endpoint') or '/',
         'expectedStatus': payload.get('expectedStatus') or '200',
         'authType': payload.get('authType') or 'apikey',
@@ -1677,7 +1890,12 @@ def generate(payload: dict) -> dict:
         # Request-contract required fields — every body field is required unless
         # the caller narrows it via mandatoryFields. Drives the strict mock's
         # missing-required-field (400) validation for json/xml/urlencoded.
-        'requiredFields': payload.get('mandatoryFields') or [k for k, _ in fields],
+        # RAML, when present, defines which fields are required; otherwise the
+        # prior default (all fields required unless narrowed by mandatoryFields)
+        # is preserved unchanged.
+        'requiredFields': ([n for n, p in raml_spec.items() if p['required']]
+                           if raml_spec
+                           else payload.get('mandatoryFields') or [k for k, _ in fields]),
         'mft': mft_cfg,
         'overwrite': payload.get('overwrite'),      # explicit human override
     }
@@ -1736,6 +1954,14 @@ def generate(payload: dict) -> dict:
         _banner(asset, service)
         + render_test_ts(cfg, asset, service, f'{asset}.xlsx', bool(fields) or bool(form_entries) or fmt in ('binary', 'mft'), bool(params)),
         encoding='utf-8')
+    # Opt-in spec obfuscation. OFF by default so the generated spec stays a
+    # readable, editable asset (the deployment brief requires QA to read what
+    # the Studio produces). A client that wants the integration spec hidden
+    # sets THUB_OBFUSCATE_SPEC=1 deployment-wide; the Excel test data, payload
+    # data and reports stay readable regardless. Like all of this, it raises
+    # the cost of reading, it is not secrecy.
+    if os.environ.get('THUB_OBFUSCATE_SPEC') == '1':
+        _obfuscate_spec(test_file)
     written.append(str(test_file))
     timings[str(test_file)] = round(_perf.perf_counter() - _t, 3)
 
@@ -1749,6 +1975,16 @@ def generate(payload: dict) -> dict:
         cols, rows = build_matrix_form(cfg, form_entries, create_method)
     else:
         cols, rows = build_matrix(cfg, fields, create_method)
+    # Endpoint type (internal / external) becomes a `Service` column every row
+    # in this sheet shares. The emitted spec resolves it with
+    # Config.getServiceUrl(row.Service), which maps it to the internal/external
+    # base URL for the selected environment. Left blank, getServiceUrl falls
+    # back to baseUrl — the offline example behaviour.
+    endpoint_type = (cfg.get('endpointType') or '').strip().lower()
+    if not any(c.lower() == 'service' for c in cols):
+        cols = cols + ['Service']
+    for _r in rows:
+        _r['Service'] = endpoint_type
     xls_file = p_xls / f'{asset}.xlsx'
     write_excel(xls_file, service, cols, rows)
     written.append(str(xls_file))
@@ -1761,6 +1997,15 @@ def generate(payload: dict) -> dict:
         resp_file.write_text(expected_out, encoding='utf-8')
         written.append(str(resp_file))
         timings[str(resp_file)] = round(_perf.perf_counter() - _t, 3)
+
+    # 5 — RAML evidence  <raml>/<asset>/<service>.raml (only when supplied),
+    # saved the same way as the expected response, in RAML format.
+    if raml_out is not None:
+        _t = _perf.perf_counter()
+        raml_dir.mkdir(parents=True, exist_ok=True)
+        raml_file.write_text(raml_out, encoding='utf-8')
+        written.append(str(raml_file))
+        timings[str(raml_file)] = round(_perf.perf_counter() - _t, 3)
 
     total_time = round(sum(timings.values()), 3)
     return {'ok': True, 'files': written, 'rows': len(rows), 'sheet': service,

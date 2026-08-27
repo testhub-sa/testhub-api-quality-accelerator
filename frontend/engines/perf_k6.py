@@ -223,6 +223,36 @@ PROFILES = {
 }
 
 
+def _parse_stages(raw):
+    """Parse an explicit ramp: 'duration:VUs' pairs, comma-separated.
+
+    '1m:10, 3m:50, 1m:0' -> [('1m', 10), ('3m', 50), ('1m', 0)]
+
+    Returns [] when nothing usable is given, so the caller falls back to the
+    profile. Raises ValueError on a malformed pair rather than emitting a k6
+    script that silently does the wrong thing.
+    """
+    text = str(raw or '').strip()
+    if not text:
+        return []
+    out = []
+    for i, part in enumerate(p.strip() for p in text.split(',') if p.strip()):
+        if ':' not in part:
+            raise ValueError(
+                f'Stage {i + 1} ("{part}") must be duration:VUs, e.g. 1m:50')
+        dur, vus = (x.strip() for x in part.rsplit(':', 1))
+        if not dur:
+            raise ValueError(f'Stage {i + 1} is missing a duration')
+        try:
+            vus_n = int(vus)
+        except ValueError:
+            raise ValueError(f'Stage {i + 1} VUs ("{vus}") must be a whole number')
+        if vus_n < 0:
+            raise ValueError(f'Stage {i + 1} VUs cannot be negative')
+        out.append((dur, vus_n))
+    return out
+
+
 class PerfK6Engine:
     id = 'perf'
     title = 'Performance Testing'
@@ -240,6 +270,9 @@ class PerfK6Engine:
                       f'Install with:  {_k6_install_hint()}')
 
     def schema(self):
+        # Section order mirrors the API engine: Target, Request, Expectation,
+        # then the Load Test inputs. The generic panel renders each section as
+        # the same card the API panel uses, so Performance reads like API.
         return [
             section('Target', [
                 field('assetName', 'Asset Name', required=True, placeholder='clients'),
@@ -248,20 +281,6 @@ class PerfK6Engine:
                 field('baseUrl', 'Base URL', required=True, placeholder='https://api.example.com'),
                 field('endpoint', 'Endpoint', required=True, placeholder='/v1/clients', width='full'),
             ]),
-            section('Load Profile', [
-                field('profile', 'Profile', 'select', options=list(PROFILES), default='load'),
-                field('vus', 'Peak VUs override', placeholder='(profile default)'),
-                field('iterations', 'Iterations', placeholder='(duration-driven)',
-                      hint='Total iterations shared across VUs. Setting this switches the run from '
-                           'a timed ramp to a fixed amount of work — k6 cannot do both at once.'),
-            ], note='Profiles are staged ramps. Peak VUs scales the profile proportionally. '
-                    'Iterations, if set, replaces the ramp with a fixed-work run.'),
-            section('Thresholds', [
-                field('p95', 'p95 duration (ms)', default='800', required=True),
-                field('errorRate', 'Max error rate', default='0.01',
-                      hint='Fraction, e.g. 0.01 = 1%'),
-                field('expectedStatus', 'Expected status', default='200'),
-            ], note='Thresholds are the pass/fail gate — k6 exits non-zero when breached, so CI fails honestly.'),
             section('Request', [
                 field('headersJson', 'Headers (JSON)', 'textarea', width='full',
                       placeholder='{ "Accept": "application/json" }'),
@@ -270,6 +289,26 @@ class PerfK6Engine:
                 field('authEnvVar', 'Bearer token env var', placeholder='API_TOKEN',
                       hint='Name only — the value is read from the environment at run time, never written into the script.'),
             ]),
+            section('Expectation', [
+                field('p95', 'p95 duration (ms)', default='800', required=True),
+                field('errorRate', 'Max error rate', default='0.01',
+                      hint='Fraction, e.g. 0.01 = 1%'),
+                field('expectedStatus', 'Expected status', default='200'),
+            ], note='Thresholds are the pass/fail gate — k6 exits non-zero when breached, so CI fails honestly.'),
+            # Load Test sits under Expectation, per the brief. Virtual Users,
+            # Duration and Stages are the three explicit inputs; Profile and
+            # Iterations remain for the ready-made ramps and fixed-work runs.
+            section('Load Test', [
+                field('vus', 'Virtual Users', placeholder='(profile default)',
+                      hint='Peak concurrent users. Scales the profile, or sets the target for Duration / Stages.'),
+                field('duration', 'Duration', placeholder='e.g. 30s, 5m',
+                      hint='Total run time at Virtual Users. A k6 duration string. Overrides the profile when Stages is empty.'),
+                field('stages', 'Stages', width='full', placeholder='1m:10, 3m:50, 1m:0',
+                      hint='Explicit ramp as duration:VUs pairs, comma-separated. Highest precedence — overrides Duration and Profile.'),
+                field('profile', 'Profile', 'select', options=list(PROFILES), default='load'),
+                field('iterations', 'Iterations', placeholder='(duration-driven)',
+                      hint='Total iterations shared across VUs. Fixed-work run — replaces the ramp; k6 cannot do both at once.'),
+            ], note='Precedence: Iterations > Stages > Duration > Profile. Virtual Users is the target/peak for whichever applies.'),
         ]
 
     def build_matrix(self, cfg: dict) -> list[Row]:
@@ -279,12 +318,32 @@ class PerfK6Engine:
         stages = PROFILES[profile]
         peak = max(v for _, v in stages) or 1
         override = str(cfg.get('vus') or '').strip()
+        vus_target = None
         if override:
             try:
-                scale = int(override) / peak
+                vus_target = int(override)
+                scale = vus_target / peak
                 stages = [(d, max(0, round(v * scale))) for d, v in stages]
             except ValueError:
-                raise ValueError('Peak VUs must be a whole number')
+                raise ValueError('Virtual Users must be a whole number')
+
+        # Explicit Stages and Duration override the profile ramp. Precedence,
+        # highest first: Iterations (below) > Stages > Duration > Profile.
+        # k6's own executor rules force the exclusivity — a run's end is either
+        # duration-driven or work-driven, never both.
+        explicit_stages = _parse_stages(cfg.get('stages'))
+        ramp_source = 'profile'
+        if explicit_stages:
+            stages = explicit_stages
+            ramp_source = 'stages'
+        else:
+            duration = str(cfg.get('duration') or '').strip()
+            if duration:
+                target = vus_target if vus_target is not None else peak
+                if target < 1:
+                    target = 1
+                stages = [(duration, target)]
+                ramp_source = 'duration'
 
         # k6 rejects `stages` and `iterations` together — a ramp is duration-driven
         # and iterations are work-driven, and the two cannot both define when the
@@ -309,8 +368,10 @@ class PerfK6Engine:
                       'iterations': iterations_n, 'vus': vus_n},
             )]
         else:
+            label = {'stages': 'explicit stages', 'duration': 'duration',
+                     'profile': f'{profile} — staged ramp'}[ramp_source]
             rows = [Row(
-                name=f'{profile} — staged ramp',
+                name=label,
                 kind='positive',
                 detail=' → '.join(f'{v} VU for {d}' for d, v in stages),
                 data={'stages': stages, 'profile': profile},
