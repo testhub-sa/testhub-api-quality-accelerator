@@ -66,12 +66,11 @@ Ran on request, to move Security / LLM Security / Salesforce / Agentforce from
 | **LLM Security (garak)** | Real garak scan against local ollama `llama3.2:3b`, `lmrc.Profanity` probe family | **PASS — ran live.** 1.77 MB HTML report, 18 jsonl records, detectors evaluated. |
 | **Security (ZAP)** | Real ZAP quick scan against a self-owned local target (localhost:8899) | **PASS — ran live.** 46 KB ZAP Scanning Report, 20 alerts across 3 types, risk breakdown. |
 | **Agentforce** | Recreate the agent via CLI (`sf agent create`), then `sf agent test create` + `run` | **PASS — ran live.** `sf project deploy` only writes the definition; **`sf agent create`** (the CLI equivalent of Agent Builder) creates *and activates* the agent from `specs/serviceAgentSpec.yaml`. Recreated `Service_Agent` in `AgentforceDev`, created the test from the yaml, and ran it: **6/6 assertions PASS, 0 fail, status COMPLETED** — the agent correctly refused an unauthorised discount-code request and the guardrail scored 5/5. No UI needed. |
-| **Salesforce** | Run the accelerator's SF Playwright login spec against the org | **Gated in the accelerator, not the Studio.** Org is Active, a UI password was provisioned successfully, and the accelerator (`testhub-salesforce-automation-accelerator`) carries the login specs. A green run still needs `npm ci` in that repo and clears the 5 documented accelerator-side LoginPage defects. The SF engine here is assets-only by design and emits the correct shape. |
+| **Salesforce** | Run the accelerator's SF Playwright login spec against the scratch org | **PASS — ran live.** Set up `testhub-salesforce-automation-accelerator`, pointed it at the `AgentforceDev` scratch org, and ran the admin login spec end-to-end: **1 passed (25.7s)** — logged in, dismissed the first-login interstitial, reached the Lightning shell, verified the user. Getting there required fixing the **4 documented LoginPage defects** live: identity-first login flow, the "Register Your Mobile Phone" interstitial, `POST_LOGIN_URL_PATTERN` missing `.salesforce-setup.com`, and the classic `.userNavLabel` selector replaced with a Lightning global-header check. Those fixes are in the accelerator repo, ready to PR. |
 
 **Deep-pass conclusion:** the two capabilities whose runtime lives entirely on
-this machine (garak, ZAP) **execute live and green.** Three of the four now execute **live and green** (garak, ZAP, Agentforce — the
-last recreated from scratch via `sf agent create` and run to a 6/6 pass). Only
-**Salesforce** is not re-run live, and that is by design: its engine is
-assets-only, and execution happens in the separate Salesforce accelerator
-(`npm ci` + its own documented LoginPage defects). Nothing gating the four is a
+this machine (garak, ZAP) **execute live and green.** **All four now execute live and green** — garak and ZAP directly, Agentforce
+recreated via `sf agent create` (6/6 assertions), and Salesforce driven through
+the accelerator against a live scratch org (1 passed, after fixing the 4
+documented LoginPage defects in that repo). Nothing gating any of the nine is a
 defect in the repo being transferred.
