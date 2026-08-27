@@ -357,6 +357,17 @@
       </div>
     </div>
 
+    <div class="row">
+      <div class="field">
+        <label>Endpoint type <span class="hint">internal / external &rarr; the row's service column; resolves the base URL per environment from config/env.yaml (empty = default baseUrl)</span></label>
+        <select id="f-endpointtype">
+          <option value="">Default (baseUrl)</option>
+          <option value="internal">Internal</option>
+          <option value="external">External</option>
+        </select>
+      </div>
+    </div>
+
     <!-- parity services -->
     <div class="field row2 parity-only">
       <div>
@@ -427,6 +438,13 @@
       <div class="field">
         <label>Contract file <span class="hint">optional · OpenAPI</span></label>
         <input id="f-contract" placeholder="contracts/openapi/user.yaml">
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label>RAML DataType <span class="hint">optional &middot; drives the Missing / Invalid expected codes from each property's type &amp; required flag; saved as evidence under test-data/raml/</span></label>
+        <textarea id="f-raml" rows="7" placeholder="#%RAML 1.0 DataType&#10;type: object&#10;properties:&#10;  name:&#10;    type: string&#10;    required: true&#10;  job:&#10;    type: string&#10;    required: false"></textarea>
       </div>
     </div>
 
@@ -521,6 +539,10 @@
       endpoint: $('f-endpoint').value || '',
       method,
     };
+    // Endpoint type -> the row's `service` column. Config.getServiceUrl(row.service)
+    // resolves it to the internal/external base URL for the run environment;
+    // empty falls back to baseUrl (the offline behaviour).
+    { const et = ($('f-endpointtype') || {}).value; if (has(et)) row.service = et; }
     if (has($('f-auth').value)) row.authType = $('f-auth').value;
     if (has($('f-headers').value)) {
       try { row.headers = JSON.parse($('f-headers').value); }
@@ -680,6 +702,43 @@
     unsupportedStatus: 405,
   };
 
+  // ── RAML DataType (optional) ────────────────────────────────────────────
+  // A RAML 1.0 DataType drives the Missing / Invalid expected codes: missing a
+  // required property -> 400, missing an optional one -> happy, an invalid value
+  // -> 400 or happy per the property's type ('defect' stays a valid string).
+  // Only `type` and `required` are evaluated (enum/pattern/minLength are not).
+  const RAML_STRINGLY = new Set(['string', 'any', 'file', 'nil']);
+  function parseRamlFields(text) {
+    if (!text || !/properties\s*:/.test(text)) return null;
+    const lines = text.replace(/\r/g, '').split('\n');
+    let inProps = false, propIndent = -1, cur = null, curIndent = -1;
+    const out = {};
+    for (const line of lines) {
+      if (/^\s*#/.test(line) || !line.trim()) continue;
+      const m = line.match(/^(\s*)([A-Za-z0-9_$?-]+)\s*:\s*(.*)$/);
+      if (!m) continue;
+      const indent = m[1].length, key = m[2], val = (m[3] || '').trim();
+      if (!inProps) { if (key === 'properties') { inProps = true; propIndent = indent; } continue; }
+      if (indent <= propIndent) { inProps = false; cur = null; continue; }
+      if (cur === null || indent <= curIndent) {
+        let name = key, required = true;
+        if (name.endsWith('?')) { name = name.slice(0, -1); required = false; }
+        let type = 'string';
+        if (val.startsWith('{')) {
+          const tm = val.match(/type\s*:\s*['"]?([A-Za-z0-9_|\[\] ]+)/); if (tm) type = tm[1];
+          const rm = val.match(/required\s*:\s*(true|false)/); if (rm) required = rm[1] === 'true';
+        } else if (val) { type = val; }
+        type = String(type).split('|')[0].replace('[]', '').trim().toLowerCase();
+        out[name] = { type, required };
+        cur = name; curIndent = indent;
+      } else {
+        if (key === 'type') out[cur].type = val.split('|')[0].replace('[]', '').trim().toLowerCase();
+        else if (key === 'required') out[cur].required = /true/i.test(val);
+      }
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   function buildNegativeRows(base) {
     const rows = [];
     const svc = base.name;                       // service name drives every row name
@@ -695,9 +754,17 @@
         rows.push(mk(r.label, { expectedStatus: r.status, payloadMutation: r.key }));
 
       if (payload && typeof payload === 'object') {
+        const raml = parseRamlFields(($('f-raml') || {}).value);
+        const happy = base.expectedStatus;
         for (const f of Object.keys(payload))
-          for (const r of NEG_RULES.perField)
-            rows.push(mk(r.label(f), { expectedStatus: r.status, payloadMutation: r.key + ':' + f }));
+          for (const r of NEG_RULES.perField) {
+            let st = r.status;
+            if (raml && raml[f]) {
+              if (r.key === 'missingField') st = raml[f].required ? 400 : happy;
+              else if (r.key === 'invalidField') st = RAML_STRINGLY.has(raml[f].type) ? happy : 400;
+            }
+            rows.push(mk(r.label(f), { expectedStatus: st, payloadMutation: r.key + ':' + f }));
+          }
       }
 
       for (const a of NEG_RULES.accept)
@@ -853,6 +920,10 @@
       }), null, 2));
     }
     zip.file(excelPath, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+
+    // RAML DataType evidence (only when supplied), saved the way expected JSON is.
+    { const ramlText = ($('f-raml') || {}).value;
+      if (ramlText && ramlText.trim()) zip.file('test-data/raml/' + apiName + '.raml', ramlText.trim() + '\n'); }
 
     // Action 2 — expected response JSONs, named per API, into test-data/json/
     for (const r of [...fRows]) {

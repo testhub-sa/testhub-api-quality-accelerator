@@ -8,7 +8,7 @@ export class Config {
             return { baseUrl: process.env.BASE_URL, services: {} as Record<string, string> };
         }
 
-        const env = process.env.ENV || 'dev';
+        const env = process.env.ENVIRONMENT ?? process.env.ENV ?? 'dev';
         const file: any = yaml.load(fs.readFileSync('config/env.yaml', 'utf-8'));
         const config = file[env];
 
