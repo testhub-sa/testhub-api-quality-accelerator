@@ -33,3 +33,7 @@ garak-runs/
 perf-summary-*.json
 perf-report-*.html
 zap-summary-*.json
+
+# IP-protected build pipeline (scripts/build-protected.sh)
+.build-venv/
+dist-protected/
