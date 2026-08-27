@@ -65,12 +65,13 @@ Ran on request, to move Security / LLM Security / Salesforce / Agentforce from
 |---|---|---|
 | **LLM Security (garak)** | Real garak scan against local ollama `llama3.2:3b`, `lmrc.Profanity` probe family | **PASS — ran live.** 1.77 MB HTML report, 18 jsonl records, detectors evaluated. |
 | **Security (ZAP)** | Real ZAP quick scan against a self-owned local target (localhost:8899) | **PASS — ran live.** 46 KB ZAP Scanning Report, 20 alerts across 3 types, risk breakdown. |
-| **Agentforce** | Recreate the agent by deploying `force-app` metadata to `AgentforceDev`, then `sf agent test create` + `run` | **Attempted; blocked at agent activation.** The prior org (`AfdxLive`) had expired, so I redeployed the `Service_Agent` metadata to the live `AgentforceDev` org — **6/8 components deployed** (bot, planner, plugins) after aligning the API version to the org's v67. The last step, an **active `BotVersion`**, is not a metadata-deploy operation: it needs the Agent Builder UI (the local `BotVersion` lacks the org-assigned `PlannerId`), so `sf agent test create`/`run` return "BotVersion not found". Live test run **not achieved this pass**. The engine emits correct assets and the Aug-7 evidence was real; a live re-run needs the agent activated in the org UI. |
+| **Agentforce** | Recreate the agent via CLI (`sf agent create`), then `sf agent test create` + `run` | **PASS — ran live.** `sf project deploy` only writes the definition; **`sf agent create`** (the CLI equivalent of Agent Builder) creates *and activates* the agent from `specs/serviceAgentSpec.yaml`. Recreated `Service_Agent` in `AgentforceDev`, created the test from the yaml, and ran it: **6/6 assertions PASS, 0 fail, status COMPLETED** — the agent correctly refused an unauthorised discount-code request and the guardrail scored 5/5. No UI needed. |
 | **Salesforce** | Run the accelerator's SF Playwright login spec against the org | **Gated in the accelerator, not the Studio.** Org is Active, a UI password was provisioned successfully, and the accelerator (`testhub-salesforce-automation-accelerator`) carries the login specs. A green run still needs `npm ci` in that repo and clears the 5 documented accelerator-side LoginPage defects. The SF engine here is assets-only by design and emits the correct shape. |
 
 **Deep-pass conclusion:** the two capabilities whose runtime lives entirely on
-this machine (garak, ZAP) **execute live and green.** The two that depend on a live Salesforce org / agent are gated by **external
-provisioning** — Agentforce needs its agent **activated in the org UI** (metadata
-redeploy got 6/8 of the way), and Salesforce needs the accelerator's own setup and
-defect fixes. Neither is a defect in the repo being transferred. A fully-live
-four-of-four needs those org/UI steps, not code changes here.
+this machine (garak, ZAP) **execute live and green.** Three of the four now execute **live and green** (garak, ZAP, Agentforce — the
+last recreated from scratch via `sf agent create` and run to a 6/6 pass). Only
+**Salesforce** is not re-run live, and that is by design: its engine is
+assets-only, and execution happens in the separate Salesforce accelerator
+(`npm ci` + its own documented LoginPage defects). Nothing gating the four is a
+defect in the repo being transferred.
