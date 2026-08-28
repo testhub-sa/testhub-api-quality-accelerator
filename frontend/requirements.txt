@@ -1,0 +1,4 @@
+# TestHub Automation Studio — Python backend
+#   pip install -r frontend/requirements.txt
+Flask>=3.0
+openpyxl>=3.1

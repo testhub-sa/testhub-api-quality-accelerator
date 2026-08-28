@@ -52,12 +52,13 @@ export class AuthStrategyResolver {
                 });
 
             case 'mulesoft':
-                return new MulesoftAuth({
-                    tokenUrl:     process.env.MULESOFT_TOKEN_URL!,
-                    clientId:     process.env.MULESOFT_CLIENT_ID!,
-                    clientSecret: process.env.MULESOFT_CLIENT_SECRET!,
-                    scope:        process.env.MULESOFT_SCOPE
-                });
+                // No config passed on purpose. MulesoftAuth defaults to
+                // getMulesoftAuthConfig(), which reads the credential set for
+                // the environment the run was launched with:
+                //   MULESOFT_DEV_*  MULESOFT_SIT_*  MULESOFT_UAT_*  MULESOFT_PROD_*
+                // Passing an explicit config here would bypass that and pin
+                // every environment to one flat credential set.
+                return new MulesoftAuth();
 
             case 'salesforce':
                 return new SalesforceAuth({

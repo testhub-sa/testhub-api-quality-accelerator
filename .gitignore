@@ -5,3 +5,5 @@ logs/
 .token-cache.json
 .env
 ~$*.xlsx
+
+.testhub/

@@ -54,10 +54,26 @@
 //         };
 //     }
 // }
+import FormData from 'form-data';
 import { TokenManager } from './tokenManager';
 import { AuthStrategy } from '../auth/AuthStrategy';
 import { TemplateEngine } from './templateEngine';
 import { ContextStore } from './contextStore';
+import { PayloadEncoder, isBinaryContentType } from './payloadEncoder';
+
+/**
+ * Merge encoder-contributed headers into the request headers, overriding any
+ * case-variant Content-Type already present (e.g. so the multipart boundary wins).
+ */
+function mergeEncoderHeaders(target: Record<string, string>, extra: Record<string, string>): void {
+    const bringsContentType = Object.keys(extra).some(k => k.toLowerCase() === 'content-type');
+    if (bringsContentType) {
+        for (const key of Object.keys(target)) {
+            if (key.toLowerCase() === 'content-type') delete target[key];
+        }
+    }
+    Object.assign(target, extra);
+}
 
 export class RequestBuilder {
 
@@ -171,20 +187,50 @@ export class RequestBuilder {
         }
 
         //-------------------------------------------------
-        // Resolve Body
+        // Resolve + Encode Body by Content-Type
         //-------------------------------------------------
 
-        const body =
-            data.requestBody
-                ? TemplateEngine.resolve(
-                      data.requestBody,
-                      context
-                  )
+        const contentType = headers['Content-Type'] ?? headers['content-type'];
+        const rawBody = data.requestBody;
+
+        // Template resolution only walks string / plain-object bodies. Encoder
+        // outputs (FormData / Buffer) must never be walked — and at this point
+        // rawBody is still the pre-encode shape, so we resolve *before* encoding.
+        const shouldResolve =
+            typeof rawBody === 'string' ||
+            (rawBody !== null &&
+                typeof rawBody === 'object' &&
+                !Buffer.isBuffer(rawBody) &&
+                !(rawBody instanceof FormData));
+
+        const resolvedRaw = shouldResolve
+            ? TemplateEngine.resolve(rawBody, context)
+            : rawBody;
+
+        const encoded = PayloadEncoder.encode(resolvedRaw, contentType);
+        mergeEncoderHeaders(headers, encoded.headers);
+        const body = encoded.body;
+
+        //-------------------------------------------------
+        // Response type — binary Accept or explicit ResponseType → arraybuffer
+        //-------------------------------------------------
+
+        const acceptHeader = headers['Accept'] ?? headers['accept'];
+        const responseType: 'arraybuffer' | undefined =
+            isBinaryContentType(acceptHeader) ||
+            (data.ResponseType ?? data.responseType) === 'binary'
+                ? 'arraybuffer'
                 : undefined;
 
         //-------------------------------------------------
         // Debug
         //-------------------------------------------------
+
+        const bodyForLog = Buffer.isBuffer(body)
+            ? `<Buffer ${body.length} bytes>`
+            : body instanceof FormData
+                ? '<multipart/form-data>'
+                : body;
 
         console.log('========== REQUEST ==========');
         console.log({
@@ -194,7 +240,8 @@ export class RequestBuilder {
                 data.expected?.status ??
                 data.ExpectedStatus,
             headers,
-            body
+            responseType,
+            body: bodyForLog
         });
         console.log('=============================');
 
@@ -206,7 +253,8 @@ export class RequestBuilder {
             url: url.toString(),
             method,
             headers,
-            body
+            body,
+            responseType
         };
     }
 }

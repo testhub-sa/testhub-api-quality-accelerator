@@ -6,7 +6,11 @@
     "test:dev": "cross-env ENV=dev playwright test",
     "test:qa": "cross-env ENV=qa playwright test",
     "test:sit": "cross-env ENV=sit playwright test",
-    "new-api": "ts-node scripts/scaffold.ts"
+    "new-api": "ts-node scripts/scaffold.ts",
+    "typecheck": "tsc --noEmit",
+    "test:heal-contract": "python3 frontend/test_heal_contract.py",
+    "test:uat": "cross-env ENV=uat playwright test",
+    "test:prod": "cross-env ENV=prod playwright test"
   },
   "keywords": [],
   "author": "",

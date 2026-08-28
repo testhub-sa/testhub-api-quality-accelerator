@@ -29,7 +29,7 @@ export default class ApiRequest {
             url,
             headers = {},
             body,
-            timeout = 30000
+            timeout = 3000000
         } = options;
 
         const start = Date.now();
