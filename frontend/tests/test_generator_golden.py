@@ -128,6 +128,49 @@ def test_spec_contains_playwright_scaffolding():
     assert 'test.describe' in spec or 'test(' in spec
 
 
+def test_spec_runs_parallel_by_default_and_falls_back_to_serial_on_chaining():
+    """Parallel is the default; serial is earned by the data, not assumed.
+
+    Asked for by Vijay, 30 Aug 2026. The mode must not be a hard-coded literal:
+    ContextStore is process-local, so a sheet that chains (extractField feeds a
+    later row's injectAs) is wrong under parallel — and wrong QUIETLY, because an
+    unresolved ctx: token renders as the literal "{{ctx:key}}" and a permissive
+    endpoint still answers 2xx. That is a green report over a gate that never ran.
+
+    So this asserts the shape, not just the word: the ternary reads the loaded
+    rows, and no unconditional `mode: 'serial'` survives anywhere in the spec.
+    """
+    spec = render_test_ts(base_cfg(), 'clients', 'customer-service',
+                          'clients-tests.xlsx', has_body=True, has_params=False)
+
+    assert "mode: 'serial' }" not in spec, 'mode must not be hard-coded to serial'
+    assert "CHAINS_BETWEEN_TESTS ? 'serial' : 'parallel'" in spec
+    assert 'testData.some(row => row.extractField && row.injectAs)' in spec, \
+        'the fallback must be derived from the loaded rows, not a flag'
+
+    # The decision has to be made before the describe it configures.
+    assert spec.index('CHAINS_BETWEEN_TESTS') < spec.index("test.describe('")
+
+
+def test_scaffold_ts_also_defaults_to_parallel():
+    """The OTHER generator gets the same guard.
+
+    `scripts/scaffold.ts` emits the spec shape Vijay had on screen, and unlike
+    generator.py its workbook DOES declare extractField/injectAs columns — so its
+    serial fallback is live, not dead code. pytest cannot execute TypeScript, but
+    it is the gate that always runs, and a source assertion is enough to stop the
+    literal being re-hard-coded in a path the Python tests otherwise never see.
+
+    Both branches were verified against a real workbook through DataLoader on
+    2026-08-30: blank chaining cells -> parallel, extractField+injectAs -> serial.
+    """
+    src = (Path(__file__).resolve().parents[2] / 'scripts' / 'scaffold.ts').read_text()
+
+    assert "mode: 'serial' }" not in src, 'scaffold.ts must not hard-code serial'
+    assert "mode: CHAINS_BETWEEN_TESTS ? 'serial' : 'parallel'" in src
+    assert 'testData.some(row => row.extractField && row.injectAs)' in src
+
+
 @pytest.mark.parametrize('payload', [
     '{ "name": "Morpheus" }',
     '{ "id": "demo1", "nested": { "a": 1 } }',

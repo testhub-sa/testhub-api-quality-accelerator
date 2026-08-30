@@ -386,21 +386,19 @@ def api_report():
     rel = request.args.get('path', '')
     base = Path(REPO_ROOT).resolve()
 
-    candidate = None
-    if rel:
-        p = Path(rel)
-        candidate = _contained(p if p.is_absolute() else (base / rel))
-    if not candidate or not candidate.exists():
-        # fallback: newest html under known report dirs
-        newest, newest_mtime = None, -1
-        for folder in ('ortoni-report', 'playwright-report', 'reports'):
-            d = base / folder
-            if d.exists():
-                for f in d.rglob('*.html'):
-                    m = f.stat().st_mtime
-                    if m > newest_mtime:
-                        newest, newest_mtime = f, m
-        candidate = newest
+    # EVID-1: the "newest HTML under ortoni-report/playwright-report/reports"
+    # fallback is GONE. It fired whenever the runner could not name a report,
+    # which was every k6, ZAP, garak and mobilewright run, because the only
+    # resolution was a regex shaped for Ortoni's stdout line. The result was a
+    # PREVIOUS Playwright run's Ortoni report presented as this run's evidence:
+    # a green report over a gate that never ran, and the reason each framework
+    # looked like it had no report of its own. runner._resolve_report now finds
+    # each tool's own HTML where that tool writes it, anchored on the run's start
+    # time. No path, no report.
+    if not rel:
+        return jsonify({'ok': False, 'error': 'no report path given for this run'}), 404
+    p = Path(rel)
+    candidate = _contained(p if p.is_absolute() else (base / rel))
 
     if not candidate or not candidate.exists():
         return jsonify({'ok': False, 'error': 'report not found'}), 404
@@ -410,6 +408,140 @@ def api_report():
     if _contained(candidate) is None or candidate.suffix.lower() != '.html':
         return jsonify({'ok': False, 'error': 'report outside repo'}), 403
     return send_from_directory(candidate.parent, candidate.name)
+
+
+# ── Agentforce Configuration ────────────────────────────────────────────────
+#
+# MoM points 3-5, 30 Aug 2026. These are separate endpoints rather than part of
+# /api/generate on purpose: generate WRITES NEW ASSETS into this repo, whereas
+# this EDITS a hand-written file inside the team's agentforce-testing-framework.
+# Merging needs the file's current contents, and engines/render() must stay pure
+# (see docs/DECISIONS.md), so the read-merge-write lives here — the caller's job.
+
+def _afc_config_path(root: str) -> Path | None:
+    """agentforce.config.ts under a caller-supplied repo root.
+
+    The root is never defaulted and never guessed. An empty one returns None so
+    the caller reports "no path" rather than this creating a phantom config
+    somewhere under REPO_ROOT that no framework will ever read.
+    """
+    root = str(root or '').strip()
+    if not root:
+        return None
+    base = Path(root).expanduser()
+    if not base.is_absolute():
+        return None
+    return base / 'agentforce.config.ts'
+
+
+@app.get('/api/agentforce/config')
+def api_afc_read():
+    """What the file declares today, so the UI shows the real keys, not a guess."""
+    from engines.agentforce_config import parse_suites
+
+    path = _afc_config_path(request.args.get('root', ''))
+    if path is None:
+        return jsonify({'ok': False, 'error': 'Give an absolute path to the '
+                                              'agentforce-testing-framework repo.'}), 400
+    if not path.is_file():
+        return jsonify({'ok': False, 'error': f'No agentforce.config.ts at {path}'}), 404
+    try:
+        text = path.read_text(encoding='utf-8')
+    except OSError as e:
+        return jsonify({'ok': False, 'error': f'Cannot read {path}: {e}'}), 500
+    return jsonify({'ok': True, 'path': str(path), 'suites': parse_suites(text)})
+
+
+@app.post('/api/agentforce/config')
+def api_afc_update():
+    """Update-or-append the suites, preserving everything else in the file."""
+    from engines.agentforce_config import ConfigError, merge_suites
+
+    data = request.get_json(silent=True) or {}
+    path = _afc_config_path(data.get('frameworkRoot', ''))
+    if path is None:
+        return jsonify({'ok': False, 'error': 'Give an absolute path to the '
+                                              'agentforce-testing-framework repo.'}), 400
+    if not path.is_file():
+        # Never created. A config the framework has not declared is one this
+        # Studio would be inventing, and a run against it proves nothing.
+        return jsonify({'ok': False, 'error': f'No agentforce.config.ts at {path}. '
+                                              'This edits an existing file; it does not create one.'}), 404
+
+    eng = engines.get('afc')
+    try:
+        rows = eng.build_matrix(data)                  # validates keys before touching disk
+        text = path.read_text(encoding='utf-8')
+        merged, report = merge_suites(text, [r.data for r in rows])
+    except (ValueError, ConfigError) as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    except OSError as e:
+        return jsonify({'ok': False, 'error': f'Cannot read {path}: {e}'}), 500
+
+    if merged == text:
+        return jsonify({'ok': True, 'path': str(path), 'changed': False, 'report': report})
+
+    # A .bak beside it before the first write of a session. This file is
+    # hand-maintained in someone else's repo and is not ours to lose; the
+    # overwrite guard cannot help here because editing it IS the operation.
+    backup = path.with_suffix('.ts.testhub-bak')
+    try:
+        if not backup.exists():
+            backup.write_text(text, encoding='utf-8')
+        path.write_text(merged, encoding='utf-8')
+    except OSError as e:
+        return jsonify({'ok': False, 'error': f'Cannot write {path}: {e}'}), 500
+    return jsonify({'ok': True, 'path': str(path), 'changed': True,
+                    'backup': str(backup), 'report': report})
+
+
+@app.post('/api/agentforce/run')
+def api_afc_run():
+    """Run Selected / Run All against QA or UAT.
+
+    Wired end to end and deliberately inert: the MoM records that the QA/UAT
+    command is Vijay's to supply and it has not arrived. Refusing with the reason
+    is the honest answer — inventing a command here would run something unknown
+    against a live Salesforce org.
+    """
+    from engines.agentforce_config import ENVIRONMENTS, command_for, validate_key
+
+    data = request.get_json(silent=True) or {}
+    env = str(data.get('environment') or '').upper()
+    if env not in ENVIRONMENTS:
+        return jsonify({'ok': False, 'error': f'Pick an environment: {", ".join(ENVIRONMENTS)}'}), 400
+    try:
+        keys = [validate_key(k) for k in (data.get('keys') or [])]
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    if not keys:
+        return jsonify({'ok': False, 'error': 'No suites selected. Use Run All to run every '
+                                              'key declared in agentforce.config.ts.'}), 400
+
+    argv = command_for(env, keys)
+    if not argv:
+        return jsonify({
+            'ok': False,
+            'pending': True,
+            'error': f'No {env} command is configured yet. The 30 Aug MoM records this as '
+                     f'Vijay\'s to supply. Add it to COMMANDS in '
+                     f'frontend/engines/agentforce_config.py and this runs as-is.',
+            'wouldRun': {'environment': env, 'keys': keys},
+        }), 409
+
+    path = _afc_config_path(data.get('frameworkRoot', ''))
+    if path is None or not path.is_file():
+        return jsonify({'ok': False, 'error': 'Set the framework repo path before running.'}), 400
+
+    # MoM point 6 — View Results in Ortoni Report. The framework is Playwright-based,
+    # so Ortoni is where its own report lands; resolution is anchored on this run's
+    # start time inside that repo, the same rule every other framework follows here.
+    # If it writes none, the run says so rather than surfacing an earlier one.
+    run_id = runner.start_argv(
+        argv, cwd=str(path.parent),
+        report_globs=('ortoni-report/**/*.html', 'playwright-report/**/*.html'),
+        report_label='Ortoni')
+    return jsonify({'ok': True, 'runId': run_id})
 
 
 if __name__ == '__main__':

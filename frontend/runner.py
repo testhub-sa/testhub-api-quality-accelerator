@@ -111,18 +111,33 @@ ASSET_KINDS = {
         'probe': lambda: _which('npx'),
         'cmd': lambda f, root, env: [_which('npx'), 'cross-env', f'ENVIRONMENT={env}',
                                      'playwright', 'test', f],
+        # Ortoni IS this framework's own standard report, not a wrapper around one.
+        'report_label': 'Ortoni',
+        'reports': lambda f, root: ['ortoni-report/**/*.html', 'playwright-report/**/*.html'],
     },
     'k6': {
         'label': 'k6 performance',
         'globs': ('*.k6.js',),
         'probe': lambda: _which('k6'),
         'cmd': lambda f, root, env: [_which('k6'), 'run', f],
+        # handleSummary() in the emitted script writes these beside the run.
+        'report_label': 'k6',
+        'reports': lambda f, root: ['perf-report-*.html'],
     },
     'zap': {
         'label': 'OWASP ZAP scan',
         'globs': ('*.zap.yaml',),
         'probe': _zap_bin,
         'cmd': lambda f, root, env: [_zap_bin(), '-cmd', '-autorun', str(Path(root) / f)],
+        # ZAP resolves a relative reportFile against its OWN install directory,
+        # not the working directory, so look there too. _resolve_report copies
+        # anything found outside the repo into reports/ rather than serving it
+        # from outside the containment boundary.
+        'report_label': 'ZAP',
+        'reports': lambda f, root: ['zap-report-*.html',
+                                    str(Path(f).parent / 'zap-report-*.html'),
+                                    *( [str(Path(_zap_bin()).parent / 'zap-report-*.html')]
+                                       if _zap_bin() else [] )],
     },
     'garak': {
         'label': 'garak LLM scan',
@@ -130,6 +145,9 @@ ASSET_KINDS = {
         # bash alone is not enough — the script needs garak itself.
         'probe': lambda: _garak_bin() and _which('bash'),
         'cmd': lambda f, root, env: [_which('bash'), f],
+        # OUT_DIR defaults to $SCRIPT_DIR/garak-runs inside the emitted script.
+        'report_label': 'garak',
+        'reports': lambda f, root: [str(Path(f).parent / 'garak-runs' / '*.report.html')],
         # The emitted script honours GARAK_BIN, which is exactly how it tells you
         # to resolve an isolated install. Hand it the path we found.
         'env': lambda: {'GARAK_BIN': _garak_bin() or ''},
@@ -146,6 +164,18 @@ ASSET_KINDS = {
         # @playwright/test). cwd is therefore the config's directory.
         'cmd': lambda f, root, env: [_which('npx'), 'mobilewright', 'test'],
         'cwd': lambda f, root: str((Path(root) / f).parent),
+        # Mobile is the one engine that cannot host Ortoni, so mobilewright's own
+        # HTML is the evidence. Patterns resolve against the run cwd, which for
+        # this kind is the generated workspace.
+        'report_label': 'mobilewright',
+        # The workspace sets reporter ['html', {open:'never'}] with no outputFolder,
+        # so this is the reporter's default. The committed evidence in
+        # samples/reports/mobile/index.html is a 'Mobilewright Test Report' single
+        # HTML file, consistent with that. Unverified against a live device run:
+        # the extra patterns are there so a different output folder still resolves.
+        'reports': lambda f, root: ['playwright-report/**/*.html',
+                                    'mobilewright-report/**/*.html',
+                                    'test-results/**/*.html'],
     },
     'agentforce': {
         'label': 'Agentforce test spec',
@@ -153,8 +183,68 @@ ASSET_KINDS = {
         'probe': lambda: _which('sf'),
         'cmd': lambda f, root, env: [_which('sf'), 'agent', 'test', 'create',
                                      '--spec', f, '--preview', '--api-name', 'TestHub_Preview'],
+        # `sf agent test run` has no HTML format at all; scripts/agentforce-report.py
+        # renders the CLI's JSON. Nothing is produced by this command, and saying so
+        # is better than pointing at another framework's report.
+        'report_label': 'Agentforce',
+        'reports': lambda f, root: [],
     },
 }
+
+
+def _resolve_report(kind: str, rel: str, repo_root: str, run_cwd: str,
+                    started: float) -> str | None:
+    """The report THIS run produced, found where the tool itself writes it.
+
+    Every framework here already emits its own standard report: k6 writes an HTML
+    digest from handleSummary(), ZAP and garak write theirs, mobilewright writes a
+    Playwright HTML report, and for the Playwright-native suites Ortoni IS the
+    framework's own report rather than a wrapper around one. What was missing was
+    a way to FIND them: the only resolution was a regex over stdout shaped for
+    Ortoni's "Report generated at" line, which no other tool prints. Verified
+    against a real k6 run: 108 lines of output, zero matches.
+
+    Resolution is anchored on mtime >= run start. A file older than the run is a
+    previous run's evidence, and serving it would put a green report over a gate
+    that never ran, which is a failure this repo has already recorded once.
+    """
+    spec = ASSET_KINDS.get(kind) or {}
+    patterns = spec.get('reports')
+    if not patterns:
+        return None
+    root = Path(repo_root).resolve()
+    base = Path(run_cwd).resolve()
+    newest, newest_m = None, started
+    for pattern in patterns(rel, repo_root):
+        pat = Path(pattern)
+        anchor_dir, glob = (pat.parent, pat.name) if pat.is_absolute() else (base, pattern)
+        try:
+            matches = list(anchor_dir.glob(glob))
+        except (OSError, ValueError):
+            continue
+        for f in matches:
+            if f.suffix.lower() != '.html':
+                continue
+            try:
+                m = f.stat().st_mtime
+            except OSError:
+                continue
+            if m >= newest_m:
+                newest, newest_m = f, m
+    if newest is None:
+        return None
+    resolved = newest.resolve()
+    try:
+        return str(resolved.relative_to(root))
+    except ValueError:
+        # Outside the repo. ZAP resolves a relative reportFile against its own
+        # install directory, so its HTML can land there. Copy it in rather than
+        # loosening the containment check on the serving side.
+        dest_dir = root / 'reports'
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / resolved.name
+        shutil.copy2(resolved, dest)
+        return str(dest.relative_to(root))
 
 
 def kind_for(path: str) -> str | None:
@@ -351,6 +441,7 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
     else:
         popen_kw['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
 
+    started = time.time()          # report resolution is anchored on this
     try:
         cwd_fn = ASSET_KINDS[kind].get('cwd')
         run_cwd = cwd_fn(rel, repo_root) if cwd_fn else repo_root
@@ -421,7 +512,117 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
             if run is not None:
                 run['exit'] = proc.returncode
                 run['done'] = True
+                label = ASSET_KINDS.get(kind, {}).get('report_label') or 'Report'
+                run['reportLabel'] = label
+                if not run.get('report'):
+                    try:
+                        run['report'] = _resolve_report(kind, rel, repo_root,
+                                                        run_cwd, started)
+                    except Exception as e:                     # never fail a run over its report
+                        _broadcast(run_id, f'[runner] could not resolve the {label} report: {e}')
+                # State it either way. A run whose framework produced no report of
+                # its own must say so, not quietly show another framework's.
+                if run.get('report'):
+                    _broadcast(run_id, f'[runner] {label} report: {run["report"]}')
+                else:
+                    _broadcast(run_id, f'[runner] this run produced no {label} report')
             _broadcast(run_id, None)         # end-of-stream sentinel
+            _evict_finished_runs()
+
+    threading.Thread(target=pump, daemon=True).start()
+    return run_id
+
+
+def start_argv(argv: list[str], cwd: str, report_globs: tuple[str, ...] = (),
+               report_label: str = 'Report') -> str:
+    """Run an explicit argv in an explicit directory, streamed like any other run.
+
+    Added for the Agentforce Configuration engine, which drives a framework in
+    ANOTHER repo: there is no spec file here to derive a kind from, so start_run's
+    path-based dispatch does not apply. Everything else is deliberately identical —
+    shell=False with a real argv (SEC-5), own process group so stop_run can signal
+    the tree (REL-1), per-consumer queues fed from a replay buffer (REL-3), and the
+    hard timeout ceiling (REL-4).
+
+    Report resolution follows the same rule as every other framework: anchored on
+    the run's start time, so a report written before this run can never be served
+    as its evidence, and no report means no report rather than an older one.
+    """
+    run_id = uuid.uuid4().hex[:12]
+    popen_kw = {}
+    if os.name != 'nt':
+        popen_kw['start_new_session'] = True
+    else:
+        popen_kw['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+
+    started = time.time()
+    try:
+        proc = subprocess.Popen(
+            argv, cwd=cwd, shell=False,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding='utf-8', errors='replace', bufsize=1, **popen_kw)
+    except Exception as e:
+        RUNS[run_id] = {'proc': None, 'queues': [], 'lock': threading.Lock(),
+                        'lines': [f'[runner] failed to start: {e}'],
+                        'done': True, 'exit': -1, 'report': None}
+        return run_id
+
+    RUNS[run_id] = {'proc': proc, 'queues': [], 'lines': [f'[runner] $ {" ".join(argv)}'],
+                    'done': False, 'exit': None, 'report': None,
+                    'reportLabel': report_label, 'lock': threading.Lock()}
+    _evict_finished_runs()
+
+    def _broadcast(item):
+        run = RUNS.get(run_id)
+        if not run:
+            return
+        with run['lock']:
+            if item is not None:
+                run['lines'].append(item)
+            for cq in list(run['queues']):
+                cq.put(item)
+
+    def _find_report():
+        base = Path(cwd).resolve()
+        newest, newest_m = None, started
+        for pattern in report_globs:
+            try:
+                matches = list(base.glob(pattern))
+            except (OSError, ValueError):
+                continue
+            for f in matches:
+                if f.suffix.lower() != '.html':
+                    continue
+                try:
+                    m = f.stat().st_mtime
+                except OSError:
+                    continue
+                if m >= newest_m:
+                    newest, newest_m = f, m
+        return str(newest) if newest else None
+
+    def pump():
+        deadline = time.monotonic() + RUN_TIMEOUT_S
+        try:
+            for line in proc.stdout:
+                _broadcast(ANSI.sub('', line.rstrip('\n')))
+                if time.monotonic() > deadline:
+                    _broadcast(f'[runner] run exceeded {RUN_TIMEOUT_S}s — terminating')
+                    stop_run(run_id)
+                    break
+            proc.wait()
+        finally:
+            run = RUNS.get(run_id)
+            if run is not None:
+                run['exit'] = proc.returncode
+                run['done'] = True
+                try:
+                    run['report'] = _find_report()
+                except Exception as e:              # never fail a run over its report
+                    _broadcast(f'[runner] could not resolve the {report_label} report: {e}')
+                _broadcast(f'[runner] {report_label} report: {run["report"]}' if run.get('report')
+                           else f'[runner] this run produced no {report_label} report')
+            _broadcast(None)
             _evict_finished_runs()
 
     threading.Thread(target=pump, daemon=True).start()
@@ -447,7 +648,8 @@ def stream(run_id: str):
             yield 'data: ' + json.dumps({'line': line}) + '\n\n'
         if already_done:
             yield ('event: end\ndata: '
-                   + json.dumps({'exit': run['exit'], 'report': run.get('report')}) + '\n\n')
+                   + json.dumps({'exit': run['exit'], 'report': run.get('report'),
+                                   'reportLabel': run.get('reportLabel')}) + '\n\n')
             return
 
         while True:
@@ -458,7 +660,8 @@ def stream(run_id: str):
                 continue
             if line is None:
                 yield ('event: end\ndata: '
-                       + json.dumps({'exit': run['exit'], 'report': run.get('report')}) + '\n\n')
+                       + json.dumps({'exit': run['exit'], 'report': run.get('report'),
+                                   'reportLabel': run.get('reportLabel')}) + '\n\n')
                 return
             yield 'data: ' + json.dumps({'line': line}) + '\n\n'
     finally:

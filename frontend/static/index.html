@@ -616,6 +616,9 @@ section.card.collapsed .card-title{margin-bottom:0}
         <div style="flex:none;display:flex;align-items:center;gap:13px;padding:10px 22px;border-top:1px solid var(--border);background:var(--chrome)">
           <span id="g-ready" class="chip" style="padding:8px 12px;font-size:12.5px"></span>
           <span style="flex:1"></span>
+          <button class="btn" id="afc-run-sel" style="display:none">Run Selected</button>
+          <button class="btn" id="afc-run-all" style="display:none">Run All Keys</button>
+          <button class="btn primary" id="afc-update" style="display:none">Update Config</button>
           <button class="btn primary" id="g-generate" disabled>Generate Assets</button>
         </div>
       </div>
@@ -1152,6 +1155,7 @@ const MODULES = [
   { id:'af',   title:'Agentforce Testing', desc:'Salesforce Agentforce Trust Assurance', live:true, panel:'module-generic' },
   { id:'ai',   title:'AI Agentic Testing', desc:'AI Agents, Orchestration and Trust Assurance', live:true, panel:'module-generic' },
   { id:'llmsec', title:'LLM Security Scanning', desc:'Adversarial Probing of Models and Agents', live:true, panel:'module-generic' },
+  { id:'afc',  title:'Agentforce Configuration', desc:'Suite Registry and Test Execution', live:true, panel:'module-generic' },
 ];
 function renderRail() {
   const rail = $('rail');
@@ -1563,6 +1567,7 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
   let current = null;
   const state = {};                       // engineId -> { key: value }
   const stepsState = {};                  // engineId -> [ {action,locator,value,label} ]
+  const rowsState = {};                   // engineId -> { fieldKey: [ {col: value} ] }
   let previewTimer = null;
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;' }[c])); }
@@ -1599,6 +1604,29 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
             <button class="btn" id="g-add-step" style="margin-top:10px;font-size:12px;padding:7px 12px">+ Add step</button>`;
   }
 
+  function renderRows(engineId, f) {
+    // A generic repeatable group. NOT a widening of renderSteps: that one is
+    // hardcoded to the mobile shape (action/locator/value/label, action from a
+    // select) and payload() finds it with find(kind==='steps') — singular. Two
+    // free-text columns do not justify putting the mobile asset shape at risk.
+    const cols = f.options || [];
+    const bag = rowsState[engineId] || (rowsState[engineId] = {});
+    const list = bag[f.key] || (bag[f.key] = [Object.fromEntries(cols.map(c => [c, '']))]);
+    const grid = 'grid-template-columns:' + cols.map(() => 'minmax(0,1fr)').join(' ') + ' 26px';
+    const rows = list.map((r, i) => {
+      const cells = cols.map(c =>
+        `<input data-ri="${i}" data-rk="${f.key}" data-rc="${c}" class="mono" placeholder="${escAttr(c)}"
+                value="${escAttr(r[c])}" style="font-size:12px">`).join('');
+      return `<div style="display:grid;${grid};gap:6px;align-items:center">${cells}
+        <button data-rdel="${i}" data-rk="${f.key}" class="btn"
+                style="padding:5px 6px;font-size:12px;line-height:1">&#10005;</button></div>`;
+    }).join('');
+    const head = cols.map(c => `<span class="lbl" style="margin:0">${esc(c)}</span>`).join('') + '<span></span>';
+    return `<div style="display:grid;${grid};gap:6px;margin-bottom:7px">${head}</div>
+            <div style="display:flex;flex-direction:column;gap:7px">${rows}</div>
+            <button class="btn" data-radd="${f.key}" style="margin-top:10px;font-size:12px;padding:7px 12px">+ Add</button>`;
+  }
+
   function mount(engineId) {
     const eng = CATALOG[engineId];
     if (!eng) return;
@@ -1621,6 +1649,7 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
     $('g-form').innerHTML = eng.schema.map(sec => {
       const fields = sec.fields.map(f => {
         if (f.kind === 'steps') return `<div style="grid-column:span 2">${renderSteps(engineId, f)}<div class="hint" style="margin-top:8px">${esc(f.hint)}</div></div>`;
+        if (f.kind === 'rows') return `<div style="grid-column:span 2">${renderRows(engineId, f)}<div class="hint" style="margin-top:8px">${esc(f.hint)}</div></div>`;
         if (f.kind === 'toggle') {
           if (vals[f.key] === undefined) vals[f.key] = f.default !== 'off';
           return `<button class="scn-card${vals[f.key] ? ' on' : ''}" data-tk="${f.key}" style="grid-column:span 1">
@@ -1654,6 +1683,32 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
         schedulePreview();
       });
     });
+    const bag = rowsState[engineId];
+    if (bag) {
+      const colsOf = k => (CATALOG[engineId].schema.flatMap(sec => sec.fields)
+                            .find(x => x.key === k) || {}).options || [];
+      $('g-form').querySelectorAll('[data-ri]').forEach(el => {
+        el.addEventListener('input', e => {
+          const t = e.currentTarget;
+          bag[t.dataset.rk][+t.dataset.ri][t.dataset.rc] = t.value;
+          schedulePreview();
+        });
+      });
+      $('g-form').querySelectorAll('[data-rdel]').forEach(b => b.addEventListener('click', e => {
+        const t = e.currentTarget, l = bag[t.dataset.rk];
+        l.splice(+t.dataset.rdel, 1);
+        // Never leave zero rows: an empty group reads as a broken form rather
+        // than an empty list, and leaves nothing to type into.
+        if (!l.length) l.push(Object.fromEntries(colsOf(t.dataset.rk).map(c => [c, ''])));
+        mount(engineId);
+      }));
+      $('g-form').querySelectorAll('[data-radd]').forEach(b => b.addEventListener('click', e => {
+        const k = e.currentTarget.dataset.radd;
+        bag[k].push(Object.fromEntries(colsOf(k).map(c => [c, ''])));
+        mount(engineId);
+      }));
+    }
+
     const list = stepsState[engineId];
     if (list) {
       $('g-form').querySelectorAll('[data-si]').forEach(el => {
@@ -1681,6 +1736,12 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
     const body = { engine: current, paths: { ...paths }, ...state[current] };
     const stepField = eng.schema.flatMap(s => s.fields).find(f => f.kind === 'steps');
     if (stepField) body[stepField.key] = (stepsState[current] || []).filter(s => s.action);
+    // ALL row-groups, by key. The steps lookup above is singular by design and
+    // this must not inherit that limit.
+    eng.schema.flatMap(s => s.fields).filter(f => f.kind === 'rows').forEach(f => {
+      body[f.key] = ((rowsState[current] || {})[f.key] || [])
+        .filter(r => (f.options || []).some(c => String(r[c] || '').trim()));
+    });
     return body;
   }
 
@@ -1714,6 +1775,12 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
       : `<div class="hint" style="margin:0">${esc(j.blocked || 'Complete the form to derive scenarios.')}</div>`;
 
     const ok = rows.length > 0;
+    const isAfc = current === 'afc';
+    $('g-generate').style.display = isAfc ? 'none' : '';
+    ['afc-update', 'afc-run-sel', 'afc-run-all'].forEach(id => {
+      $(id).style.display = isAfc ? '' : 'none';
+    });
+    $('afc-update').disabled = !ok;
     $('g-generate').disabled = !ok;
     const chip = $('g-ready');
     chip.textContent = ok ? `Ready · ${rows.length} scenario${rows.length === 1 ? '' : 's'}` : (j.blocked || 'Not ready yet');
@@ -1739,6 +1806,66 @@ $('stub-back').addEventListener('click', () => { document.querySelectorAll('.rai
     btn.textContent = 'Generate Assets';
     runPreview();
   });
+
+  // ── Agentforce Configuration actions (MoM points 3-5) ─────────────────────
+  // Update edits agentforce.config.ts in the framework repo; the run buttons
+  // drive that repo's own suite. Both refuse loudly rather than half-working:
+  // the backend is the one that decides, and its reason is shown verbatim.
+  async function afcPost(url, body) {
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, body: await r.json() };
+  }
+
+  function afcBody() {
+    const p = payload();
+    return { frameworkRoot: p.frameworkRoot || '', environment: p.environment || 'QA',
+             suites: p.suites || [] };
+  }
+
+  $('afc-update').addEventListener('click', async () => {
+    const btn = $('afc-update');
+    btn.disabled = true; btn.textContent = 'Updating…';
+    try {
+      const { body: j } = await afcPost('/api/agentforce/config', afcBody());
+      if (!j.ok) { toast('Update failed: ' + (j.error || 'unknown error')); }
+      else if (!j.changed) { toast('Already up to date — nothing to change'); }
+      else {
+        const r = j.report || {};
+        const bits = [];
+        if ((r.added || []).length) bits.push(`${r.added.length} appended`);
+        if ((r.updated || []).length) bits.push(`${r.updated.length} updated`);
+        if ((r.unchanged || []).length) bits.push(`${r.unchanged.length} left alone`);
+        toast('agentforce.config.ts · ' + (bits.join(' · ') || 'written'));
+        $('g-meta').textContent = 'Config updated ' + new Date().toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
+      }
+    } catch { toast('Backend not reachable — is app.py running?'); }
+    btn.textContent = 'Update Config'; btn.disabled = false;
+  });
+
+  async function afcRun(all) {
+    const base = afcBody();
+    let keys = (base.suites || []).map(s => s.key).filter(Boolean);
+    if (all) {
+      // Run All means every key the FILE declares, not just the ones typed into
+      // this form — the file is the source of truth for what exists.
+      try {
+        const r = await fetch('/api/agentforce/config?root=' + encodeURIComponent(base.frameworkRoot));
+        const j = await r.json();
+        if (j.ok) keys = j.suites.map(s => s.key);
+        else { toast('Cannot read config: ' + (j.error || 'unknown error')); return; }
+      } catch { toast('Backend not reachable — is app.py running?'); return; }
+    }
+    const { body: j } = await afcPost('/api/agentforce/run', { ...base, keys });
+    if (j.ok) { toast(`Running ${keys.length} suite(s) on ${base.environment}`); return; }
+    // A pending command is not an error the user caused. Say whose it is.
+    toast(j.error || 'Run failed');
+  }
+
+  $('afc-run-sel').addEventListener('click', () => afcRun(false));
+  $('afc-run-all').addEventListener('click', () => afcRun(true));
 
   window.__mountEngine = id => { if (CATALOG[id]) mount(id); };
 

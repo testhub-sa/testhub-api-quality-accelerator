@@ -757,7 +757,17 @@ const excelName = '{excel_name}';
 const sheetName = '{service}';
 const {inst} = new {cls}();
 const testData = loadExcel(excelName, sheetName);
-test.describe.configure({{ mode: 'serial' }});
+// Parallel by default. Serial ONLY when this sheet actually chains: a row that
+// extracts a value into ContextStore for a later row to consume needs a single
+// worker, because ContextStore is process-local and a parallel describe is spread
+// across worker processes. Chaining is declared in the data (extractField +
+// injectAs), so the mode is read from the data instead of assumed.
+// A missing ctx: token resolves to the literal "{{{{ctx:key}}}}" rather than throwing,
+// so getting this wrong reads as a pass. That is why it is not hard-coded.
+// For unconditional parallel, replace the ternary with 'parallel'.
+const CHAINS_BETWEEN_TESTS = testData.some(row => row.extractField && row.injectAs);
+
+test.describe.configure({{ mode: CHAINS_BETWEEN_TESTS ? 'serial' : 'parallel' }});
 
 // Set MOCK=1 to run this suite against the bundled deterministic contract mock
 // (offline, no rate limits) — ideal for demos and CI. Without MOCK it runs

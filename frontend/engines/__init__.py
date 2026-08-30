@@ -19,5 +19,6 @@ from . import perf_k6          # noqa: F401,E402
 from . import security_zap     # noqa: F401,E402
 from . import security_garak  # noqa: F401,E402
 from . import agent_trust      # noqa: F401,E402  (registers Agentforce + AI Agentic)
+from . import agentforce_config  # noqa: F401,E402  (edits the framework's agentforce.config.ts)
 
 __all__ = ['Assets', 'Row', 'WouldClobber', 'catalog', 'field', 'get', 'register', 'section', 'write']

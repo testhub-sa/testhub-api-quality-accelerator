@@ -137,6 +137,12 @@ def test_every_engine_marks_what_it_writes(tmp_path):
         'ui': {'assetName': 'a', 'serviceName': 's', 'journeyName': 's',
                'baseUrl': 'file:///x', 'successLocator': '#a',
                'steps': [{'action': 'click', 'locator': '#a'}]},
+        # afc edits agentforce.config.ts in the framework repo through
+        # /api/agentforce/config; it emits no assets of its own, which the
+        # emits_assets assertion below pins so that stays true.
+        'afc': {'frameworkRoot': '/tmp/agentforce-testing-framework',
+                'suites': [{'key': 'orderManagement',
+                            'sfSuiteName': 'Order Management Tests'}]},
     }
 
     for meta in engines.catalog():
@@ -145,6 +151,13 @@ def test_every_engine_marks_what_it_writes(tmp_path):
         cfg = dict(CFG[eid])
         cfg.update({'positive': True, 'negative': True, 'paths': dict(PATHS)})
         bundle = eng.render(cfg, eng.build_matrix(cfg))
+        # An engine that says it emits nothing must emit nothing. If that ever
+        # changes, the marker assertion below has to start covering it — so fail
+        # here rather than let unmarked files slip past an unticked flag.
+        if not eng.emits_assets:
+            assert not bundle.files, \
+                f'{eid} declares emits_assets=False but wrote {sorted(f.name for f in bundle.files)}'
+            continue
         for path, content in bundle.files.items():
             if isinstance(content, bytes):
                 continue                     # binary assets carry no header

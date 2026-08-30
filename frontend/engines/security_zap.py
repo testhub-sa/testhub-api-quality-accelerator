@@ -290,7 +290,11 @@ class SecurityZapEngine:
         fail_on = cfg.get('failOn') or 'Medium'
         max_alerts = cfg.get('maxAlerts') or '0'
         minutes = cfg.get('maxDuration') or '10'
-        hdr, env_var = (cfg.get('authHeader') or '').strip(), _safe(cfg.get('authEnvVar') or '')
+        # _safe() falls back to 'asset' for empty input, and 'asset' is truthy — so an
+        # auth header with no token name emitted a literal `Bearer ${asset}` into the
+        # plan, which reads as a configured credential. Guard on the raw value.
+        hdr = (cfg.get('authHeader') or '').strip()
+        env_var = _safe(cfg.get('authEnvVar')) if str(cfg.get('authEnvVar') or '').strip() else ''
 
         Y = []
         Y.append('---')

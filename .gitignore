@@ -27,6 +27,19 @@ ortoni-report*/
 # Playwright, so committing one makes every CI run fire a real k6/ZAP/garak scan.
 src/tests/gate-verify/
 src/tests/*-verify/
+# Same failure, wider net: the Studio emits its gate specs as <asset>.k6.spec.ts
+# under src/tests/<asset>/, so the *-verify patterns above never caught the ones
+# a normal Generate produces. CI runs `playwright test` with no MOCK, so a
+# committed gate spec fires a real scan on every push.
+src/tests/**/*.k6.spec.ts
+# NOTE: the Studio's other output under src/tests/ is named after whatever asset
+# the tester typed, so it CANNOT be pattern-matched without risking the committed
+# example suites (complex/, formExample/, portal/ ...). Those generated dirs are a
+# review responsibility: they point at live endpoints and turn CI red.
+
+# Local Salesforce CLI state — target-org, source tracking, org ids. Machine
+# state, not source; it differs per developer and per scratch org.
+/.sf/
 # Tool scan output. Regenerated on every run and large; the curated evidence
 # that is meant to be kept lives in samples/reports/.
 garak-runs/

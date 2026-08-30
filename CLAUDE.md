@@ -1,6 +1,8 @@
 # TestHub Automation Studio
 
-Governed test-asset generation and execution across eight capabilities. Two layers in one repo:
+Governed test-asset generation and execution across ten capabilities. `FRAMEWORKS.md` names
+all ten with their generators, outputs and runtimes; read it first if the repo looks like a
+single API framework. Two layers in one repo:
 
 1. **API Automation Framework** (`src/`) — TypeScript + Playwright + Axios. Offline,
    deterministic: every example suite spins up an in-process contract mock in `beforeAll`,
@@ -86,6 +88,38 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
   that runs the tool, reads the summary the tool itself wrote, and asserts it as tests. One test per
   threshold, rule or probe family: "performance passed" tells a reviewer nothing, "p95 < 800ms — passed" is a
   sign-off statement. The tools' native reports are still written; the gate is the summary view.
+- **Each framework surfaces its OWN report, and the Studio opens that one.** Where a report
+  lands is declared in `ASSET_KINDS` in `runner.py`, beside the command that produces it, and
+  resolution is anchored on the run's start time so a previous run's HTML can never be served
+  as this run's evidence. There is no fallback to "the newest report lying around"; that
+  fallback is what made every k6, ZAP and garak run display an old Ortoni report.
+- **Generated suites are parallel by default, and the mode is read from the data.** Both generators
+  (`scripts/scaffold.ts`, `frontend/generator.py`) emit
+  `mode: CHAINS_BETWEEN_TESTS ? 'serial' : 'parallel'`, where the flag is
+  `testData.some(row => row.extractField && row.injectAs)`. Do not hard-code either literal.
+  `ContextStore` is process-local, so a chained sheet needs one worker — and it fails *silently*
+  if it does not get one, because `TemplateEngine` renders an unresolved `{{ctx:key}}` verbatim and
+  a permissive endpoint still answers 2xx. Serial is not free either: it aborts the rest of a
+  describe on the first failure, which was hiding 13 tests behind one bad row. Asked for by Vijay,
+  30 Aug 2026 — see `docs/DECISIONS.md`.
+- **The k6 engine has TWO output shapes and the framework one is additive.** Beside the
+  self-contained script + workbook + Ortoni gate spec, it emits a `k6-performance-framework` pair
+  under `perf/framework/` (`test-data/payloads/<name>.json`, `tests/<profile>/<name>.js`), both
+  named from the Test Name field. That tree mirrors the framework repo and is a **copy-in**: its
+  imports resolve only from inside that repo, so it is assets-only here. Do not make it replace the
+  self-contained script — the framework reports through its own `buildSummary` into `reports/`,
+  which Ortoni never sees. Load is ENV-driven (`vus: ENV.USERS`, `duration: ENV.DURATION`) when the
+  resolved ramp is a **single stage**; a multi-stage ramp emits literal stages and says `-e`
+  USERS/DURATION do not apply. Gate on the shape, never the profile name. See `docs/DECISIONS.md`.
+- **`afc` (Agentforce Configuration) EDITS a file in another repo — it is not a generator.** It
+  merges into `agentforce.config.ts` in the team's `agentforce-testing-framework`, preserving every
+  byte outside `suites: [ ... ]` and each untouched entry's own source, comments included. Never
+  regenerate that file from a template, never remove a suite that was merely absent from the form,
+  and never create the file if it is missing. Merging reads the file, so it lives in
+  `/api/agentforce/config`, NOT in `render()` — engine renders stay pure. Suite keys are validated,
+  not sanitised: they become `--test <key>` and a filename. The QA/UAT run command is deliberately
+  empty in `COMMANDS` (owner: Vijay, 30 Aug MoM); everything else about the run is wired, so
+  supplying it is one entry, not a code change. See `docs/DECISIONS.md`.
 - **garak eval records carry `total_evaluated`, not `total`.** `total` exists and is null, so
   `passed / total` yields NaN, which compares false against any floor and reports a clean scan as a
   failure. Verified against a real report.
