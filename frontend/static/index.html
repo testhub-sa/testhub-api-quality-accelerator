@@ -2032,6 +2032,7 @@ Output of  npx cross-env ENVIRONMENT=&lt;env&gt; playwright test &lt;spec&gt;  s
           <span class="hint" style="margin:0">Environment: <b class="mono" id="run-env"></b> · selected: <span class="mono" id="run-sel" style="color:var(--accent-text)">none</span></span>
           <span style="flex:1"></span>
           <button class="btn" id="run-stop" style="display:none;color:var(--danger)">■ Stop</button>
+          <button class="btn" id="run-smart" disabled title="Capture what the service actually returns, heal the governed excel, then rerun for clean evidence. DEV/SIT/UAT/PROD only — never MOCK.">⚡ Smart Run</button>
           <button class="btn primary" id="run-exec" disabled>▶ Execute Tests</button>
         </div>
       </div>`;
@@ -2086,6 +2087,53 @@ Output of  npx cross-env ENVIRONMENT=&lt;env&gt; playwright test &lt;spec&gt;  s
     $('run-refresh').addEventListener('click', loadTree);
     tabBtn.addEventListener('click', loadTree);
     $('f-env').addEventListener('change', () => $('run-env').textContent = $('f-env').value);
+
+    // Smart Run is gated in the UI as well as the backend — the button is the
+    // first place a tester finds out MOCK is out of scope, and finding out from
+    // a rejected request after a click is worse than not being able to click.
+    const HEAL_ENVIRONMENTS = ['dev', 'sit', 'uat', 'prod'];
+    function syncSmartRun() {
+      const btn = $('run-smart');
+      if (!btn) return;
+      const env = ($('f-env').value || '').toLowerCase();
+      const inScope = HEAL_ENVIRONMENTS.includes(env);
+      btn.disabled = !selected || !inScope;
+      btn.title = inScope
+        ? 'Capture what the service actually returns, heal the governed excel, then rerun for clean evidence.'
+        : `Smart Run applies on ${HEAL_ENVIRONMENTS.map(e => e.toUpperCase()).join(', ')} only, never MOCK. Selected: ${env.toUpperCase()}.`;
+    }
+    $('f-env').addEventListener('change', syncSmartRun);
+
+    $('run-smart').addEventListener('click', async () => {
+      if (!selected) return;
+      term.innerHTML = '';
+      $('run-smart').disabled = true; $('run-exec').disabled = true;
+      $('run-stop').style.display = 'inline-flex';
+      const j = await (await fetch('/api/smart-run', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ rel: selected.rel, environment: $('f-env').value }) })).json();
+      if (!j.ok) {
+        write('[smart-run] ' + (j.error||'failed to start'), '#F0483E');
+        $('run-exec').disabled = false; $('run-stop').style.display='none'; syncSmartRun(); return;
+      }
+      currentRun = j.runId;
+      es = new EventSource('/api/run/' + currentRun + '/stream');
+      es.onmessage = e => { try { write(JSON.parse(e.data).line); } catch {} };
+      es.addEventListener('end', e => {
+        let report = null;
+        try { const d = JSON.parse(e.data); report = d.report; } catch {}
+        es.close(); es = null; currentRun = null;
+        $('run-exec').disabled = false; $('run-stop').style.display = 'none'; syncSmartRun();
+        // Same contract as Execute Tests: the report is served THROUGH /api/report
+        // with this run's path, never opened from disk and never falling back to
+        // whatever HTML is newest. A smart run that produced none says so.
+        if (report) {
+          showReport('/api/report?' + new URLSearchParams({ path: report }).toString(), report);
+        } else {
+          write('');
+          write('[smart-run] this run produced no Ortoni report', '#E2B15A');
+        }
+      });
+    });
 
     $('run-exec').addEventListener('click', async () => {
       if (!selected) return;

@@ -120,6 +120,16 @@ xcrun simctl boot 'iPhone 16e'   # iOS: use a 26.0 runtime, NOT 26.5 (devicekit 
   not sanitised: they become `--test <key>` and a filename. The QA/UAT run command is deliberately
   empty in `COMMANDS` (owner: Vijay, 30 Aug MoM); everything else about the run is wired, so
   supplying it is one entry, not a code change. See `docs/DECISIONS.md`.
+- **Smart Run: every generated assertion must be gated behind `!healCapture`.** The capture pass
+  records what the service actually returned instead of asserting, so any assertion left ungated
+  fails on the very rows the pass exists to learn from — and a spec that forgets to import `HealMode`
+  makes heal report "nothing to heal", which reads as "the sheet is correct" when it means "we never
+  looked". Scope is DEV/SIT/UAT/PROD, never MOCK, enforced in `healMode.ts`, `heal.py`, `runner.py`,
+  `/api/smart-run` and the button — healing rewrites the governed sheet from a live service, and a
+  mock would teach the sheet the mock's answers. Ported from Thabiso's accelerator, but his `_phase`
+  (`shell=True`, single shared queue) and his caller-supplied `repoRoot` were NOT: they reintroduce
+  SEC-5, REL-3 and the containment hole `/api/run` already refuses. See `SMART-RUN.md` and
+  `docs/DECISIONS.md`.
 - **garak eval records carry `total_evaluated`, not `total`.** `total` exists and is null, so
   `passed / total` yields NaN, which compares false against any floor and reports a clean scan as a
   failure. Verified against a real report.

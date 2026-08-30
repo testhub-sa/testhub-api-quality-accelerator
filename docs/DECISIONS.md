@@ -13,6 +13,48 @@ the reasoning usually outlives the conclusion.
 
 ## Settled
 
+**Smart Run is ported IN, not rebased ONTO — settled 2026-08-30.**
+Thabiso sent `testhub-api-quality-accelerator` and the ask was to build on it. Checked before
+building: it is a **different repo with zero shared history** — `testhub-sa/testhub-api-quality-accelerator`
+on branch `ThabisoM`, against our `Pot05Labs/testhub-automation-studio`; all eight of its commits are
+absent from ours. It is also an EARLIER, smaller Studio: `app.py` 176 lines to our 548, `runner.py`
+355 to 692, `generator.py` 617 to 2022, `index.html` 1065 to 2196, and **no `frontend/engines/` at
+all** — no engine registry, so none of UI, Mobile, Perf, Security, Agentforce, AI, llmsec, Contract,
+Salesforce or afc. Taking it as the base would have deleted ten engines to gain one feature. So Smart
+Run was ported into this repo instead, which is additive and loses nothing.
+
+Taken wholesale, because they are self-contained and good: `src/utils/healMode.ts`,
+`frontend/heal.py`, `scripts/healContract.{capture,verify}.ts`, and the contract test, which drives
+the real `HealMode.record()` through ts-node into the real `heal.apply()` and asserts the excel that
+comes out. That seam is a directory of JSON crossing a language boundary — the TypeScript side can
+compile perfectly while writing a shape Python never reads — so neither `tsc` nor an import can check
+it. It now runs in the CI job that has node, not the python-only one.
+
+Deliberately NOT taken: his `_phase` and his endpoint. `_phase` builds one shell string and runs it
+with `shell=True`, and keys `RUNS` on a single shared queue; his `/api/smart-run` takes `repoRoot`
+from the request body. This repo fixed all three — SEC-5 (an interpolated test path executed on
+Windows, which chained with the CSRF hole into RCE on a tester's machine), REL-3 (one queue meant one
+consumer, so two tabs streaming a run each stole half the lines), and the caller-supplied root that
+`/api/run` already refuses. Re-importing any of them to save a few lines would reintroduce a fixed
+vulnerability. The orchestration is his; the process handling is ours.
+
+The generator had to change or the feature would be silently inert: our emitted specs now import
+`HealMode`, record instead of asserting during a capture pass, and gate EVERY downstream assertion —
+status, response time, ResponseValidator, SmartComparator, contract validation and the whole governed
+negative matrix — behind `!healCapture`. Miss one and the capture pass fails on the very rows it
+exists to learn from. Miss the import entirely and heal reports "nothing to heal", which reads as
+"the sheet is correct" when it means "we never looked".
+
+Proven end to end on a suite this Studio generated, against a local stub answering 201 where the
+sheet said 200: pass 1 captured with the assertion correctly suppressed, heal wrote
+`expectedStatus 200 → 201` into `healdemo.xlsx`, pass 2 verified green, and the Ortoni report resolved
+anchored on the pass-2 start. The 5xx-becomes-a-defect path is covered by the ported contract test.
+The gate holds at three layers — button, endpoint and runner — and refuses MOCK and QA by name.
+
+What would change it: the team deciding the accelerator repo is the canonical one. That is a merge of
+two diverged codebases and a decision about which loses its engines, not something to do quietly
+inside a feature port.
+
 **Agentforce Configuration is its own engine, and it edits someone else's file — settled
 2026-08-30, MoM points 1-6.**
 The ask was a UI with Key and sfSuiteName, a plus button, integration with `agentforce.config.ts`,

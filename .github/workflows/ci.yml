@@ -59,6 +59,16 @@ jobs:
         # Fails the job on any test failure (default non-zero exit propagates).
         run: npx cross-env ENVIRONMENT=dev playwright test
 
+      - name: Smart Run contract (healMode.ts <-> heal.py)
+        # The seam between the two halves of Smart Run is a directory of JSON
+        # files, so it crosses a language boundary: the TypeScript side can
+        # compile perfectly while writing a shape the Python side never reads.
+        # Neither tsc nor the pytest job can see that. It runs HERE because this
+        # is the job with node and ts-node; the Studio job is python-only.
+        run: |
+          python -m pip install --quiet openpyxl
+          python frontend/tests/test_heal_contract.py
+
       - name: Keep the Ortoni report as evidence
         # Runs even when the suite fails — a failed run is precisely when
         # someone needs the report, and Playwright/Ortoni write it either way.

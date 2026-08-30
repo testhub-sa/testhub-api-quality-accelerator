@@ -47,6 +47,13 @@ perf-summary-*.json
 perf-report-*.html
 zap-summary-*.json
 
+# Smart Run working state. .testhub/heal/<run-id>/ holds one JSON capture per
+# row from pass 1, and defect-reports/ holds the evidence pack for 5xx rows.
+# Both are per-run and per-machine; the evidence worth keeping is the Ortoni
+# report and the healed workbook, which are committed deliberately or not at all.
+/.testhub/
+/defect-reports/
+
 # IP-protected build pipeline (scripts/build-protected.sh)
 .build-venv/
 dist-protected/

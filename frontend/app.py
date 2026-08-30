@@ -361,6 +361,38 @@ def api_run():
     return jsonify({'ok': True, 'runId': run_id})
 
 
+@app.post('/api/smart-run')
+def api_smart_run():
+    """Smart Run: capture -> heal the excel -> verify -> evidence.
+
+    Ported from Thabiso's accelerator; rules in SMART-RUN.md. A proxy URL accepts
+    any status, a non-proxy URL accepts below 500, and a 5xx on a non-proxy URL
+    becomes a documented defect that is kept OUT of the excel.
+
+    dev / sit / uat / prod only, never mock — enforced here and again in
+    runner.start_smart_run, because healing rewrites the governed sheet from what
+    a live service returned and a mock would teach the sheet the mock's answers.
+
+    Note the root: his version takes repoRoot from the request body. This one does
+    not, for the same reason /api/run does not — a caller-supplied root is a way
+    out of the repo, and the run has to happen where node_modules and
+    playwright.config.ts actually live.
+    """
+    data = request.get_json(silent=True) or {}
+    rel = data.get('rel')
+    env = data.get('environment', 'dev')
+    if not rel:
+        return jsonify({'ok': False, 'error': 'rel test path required'}), 400
+    if str(env).lower() not in runner.HEAL_ENVIRONMENTS:
+        return jsonify({
+            'ok': False,
+            'error': f'Smart Run applies on '
+                     f'{", ".join(sorted(e.upper() for e in runner.HEAL_ENVIRONMENTS))} only, '
+                     f'never MOCK. Selected: {str(env).upper()}. '
+                     f'Use Execute Tests for this environment.'}), 400
+    return jsonify({'ok': True, 'runId': runner.start_smart_run(rel, env, str(REPO_ROOT))})
+
+
 @app.get('/api/run/<run_id>/stream')
 def api_run_stream(run_id):
     return Response(runner.stream(run_id), mimetype='text/event-stream',

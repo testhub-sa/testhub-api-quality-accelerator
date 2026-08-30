@@ -30,6 +30,8 @@ import time
 import uuid
 from pathlib import Path
 
+import heal          # Smart Run: the accept/defect decision and the excel edit
+
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07')
 
 RUNS = {}          # run_id -> {'proc', 'queues', 'done', 'exit', 'lines', 'report'}
@@ -530,6 +532,185 @@ def start_run(rel_test_path: str, environment: str, repo_root: str) -> str:
             _evict_finished_runs()
 
     threading.Thread(target=pump, daemon=True).start()
+    return run_id
+
+
+# ───────────────────────── Smart Run (heal) ─────────────────────────
+#
+# Ported 2026-08-30 from Thabiso's testhub-api-quality-accelerator (ThabisoM
+# branch); the rules and artefacts are documented in SMART-RUN.md. Two passes:
+# capture what the service ACTUALLY returns, heal the governed excel, then rerun
+# for clean evidence. See heal.py for the accept/defect decision.
+#
+# The orchestration is his; the process handling deliberately is NOT. His _phase
+# builds one shell string and runs it with shell=True, and keys RUNS on a single
+# shared queue. This repo fixed both — SEC-5 (an interpolated test path executed
+# on Windows) and REL-3 (one queue meant one consumer, so two tabs streaming a
+# run each stole half the lines). Re-importing either to save a few lines would
+# reintroduce a fixed vulnerability and a fixed reliability bug.
+HEAL_ENVIRONMENTS = {'dev', 'sit', 'uat', 'prod'}   # sync: heal.py, healMode.ts
+
+
+def _smart_phase(run_id: str, argv: list[str], repo_root: str,
+                 extra_env: dict, emit, label: str) -> int:
+    """One Playwright pass, streamed. argv + shell=False, as everywhere here."""
+    emit('')
+    emit(f'━━━ {label} ━━━')
+    emit('$ ' + ' '.join(argv))
+    emit('')
+
+    child_env = dict(os.environ)
+    child_env['FORCE_COLOR'] = '0'
+    child_env['CI'] = '1'
+    child_env.update(extra_env)
+
+    popen_kw = {'start_new_session': True} if os.name != 'nt' else \
+        {'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)}
+    try:
+        proc = subprocess.Popen(
+            argv, cwd=repo_root, shell=False,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding='utf-8', errors='replace',
+            env=child_env, bufsize=1, **popen_kw)
+    except Exception as e:
+        emit(f'[smart-run] failed to start phase: {e}')
+        return -1
+
+    RUNS[run_id]['proc'] = proc
+    for line in proc.stdout:
+        emit(ANSI.sub('', line.rstrip('\n')))
+    proc.wait()
+    RUNS[run_id]['proc'] = None
+    return proc.returncode
+
+
+def start_smart_run(rel_test_path: str, environment: str, repo_root: str) -> str:
+    """Two-pass self-healing run. Returns a run id streamable like any other."""
+    env_name = re.sub(r'[^A-Za-z0-9_-]', '', environment or 'dev').lower()
+    rel = rel_test_path.replace('\\', '/')
+    npx = _resolve_npx()
+    argv = [npx, 'cross-env', f'ENVIRONMENT={env_name}', 'playwright', 'test', rel]
+
+    run_id = uuid.uuid4().hex[:12]
+    RUNS[run_id] = {'proc': None, 'queues': [], 'lines': [], 'lock': threading.Lock(),
+                    'done': False, 'exit': None, 'report': None,
+                    'reportLabel': 'Ortoni', 'stop': False}
+    _evict_finished_runs()
+
+    def emit(item):
+        run = RUNS.get(run_id)
+        if not run:
+            return
+        with run['lock']:
+            if item is not None:
+                run['lines'].append(item)
+            for cq in list(run['queues']):
+                cq.put(item)
+
+    def finish(code):
+        run = RUNS.get(run_id)
+        if run is not None:
+            run['exit'], run['done'] = code, True
+        emit(None)
+        _evict_finished_runs()
+
+    def orchestrate():
+        emit(f'⚡ Smart Run · {rel} · environment {env_name.upper()}')
+
+        if npx is None:
+            emit('[smart-run] blocked: npx not found on PATH.')
+            return finish(2)
+        # The gate is the point of the feature, not a guard around it: healing
+        # rewrites the governed sheet from what a live service returned, so a
+        # mock would teach the sheet the mock's answers.
+        if env_name not in HEAL_ENVIRONMENTS:
+            emit(f'[smart-run] blocked: Smart Run applies on '
+                 f'{", ".join(sorted(e.upper() for e in HEAL_ENVIRONMENTS))} only, '
+                 f'never MOCK. Selected: {env_name.upper()}.')
+            emit('[smart-run] use the normal Execute Tests for this environment.')
+            return finish(2)
+        if 'mock' in Path(rel).name.lower():
+            emit('[smart-run] blocked: mock suites are outside the Smart Run scope.')
+            return finish(2)
+
+        run_dir = Path(repo_root) / '.testhub' / 'heal' / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        code1 = _smart_phase(run_id, argv, repo_root,
+                             {'HEAL_MODE': 'capture', 'HEAL_RUN_DIR': str(run_dir)},
+                             emit, 'PASS 1 / 2 · capture actual statuses')
+        if RUNS[run_id]['stop']:
+            emit('[smart-run] stopped during pass 1; excel untouched')
+            return finish(code1 if code1 is not None else -1)
+
+        emit('')
+        emit('━━━ HEAL · updating the excel from the captured statuses ━━━')
+        try:
+            summary = heal.apply(repo_root, run_dir, env_name, rel)
+        except Exception as e:
+            emit(f'[smart-run] heal step failed: {e}')
+            return finish(-1)
+
+        for u in summary['updated']:
+            emit(f"  ✓ {u['workbook']} · {u['sheet']} · \"{u['row']}\": "
+                 f"expectedStatus {u['old']} → {u['new']}" + (' · proxy' if u['proxy'] else ''))
+        if summary['unchanged']:
+            emit(f"  = {summary['unchanged']} row(s) already correct")
+        for p5 in summary['proxy_5xx']:
+            emit(f"  ! proxy row \"{p5['row']}\" returned HTTP {p5['status']} "
+                 f"and was auto-accepted per the proxy rule")
+        for d in summary['defects']:
+            emit(f"  ✘ DEFECT {d['id']} · \"{d['row']}\" · {d['method']} {d['endpoint']} "
+                 f"returned HTTP {d['status']} (kept out of the excel)")
+        for w in summary['warnings']:
+            emit(f'  ⚠ {w}')
+        for u in summary['unmatched']:
+            emit(f'  ⚠ could not locate excel row for "{u}"')
+        if summary['report_html']:
+            emit(f"  ▸ defect report: {summary['report_html']}")
+        if not summary['updated'] and not summary['defects']:
+            emit('  = nothing to heal; the sheet already matches the system')
+
+        if RUNS[run_id]['stop']:
+            emit('[smart-run] stopped before the verification pass')
+            return finish(0)
+
+        extra = {'HEAL_MODE': 'verify'}
+        if summary['skip_file']:
+            extra['HEAL_SKIP_FILE'] = summary['skip_file']
+        pass2_started = time.time()
+        code2 = _smart_phase(run_id, argv, repo_root, extra, emit,
+                             'PASS 2 / 2 · verification + evidence')
+
+        # Evidence resolution is this repo's rule, not his auto-open: anchored on
+        # the pass-2 start so an earlier report can never be served as this run's,
+        # and surfaced through the Studio's own report view rather than a browser
+        # the Studio may not be running beside.
+        run = RUNS.get(run_id)
+        if run is not None:
+            newest, newest_m = None, pass2_started
+            base = Path(repo_root) / 'ortoni-report'
+            if base.is_dir():
+                for f in base.rglob('*.html'):
+                    try:
+                        m = f.stat().st_mtime
+                    except OSError:
+                        continue
+                    if m >= newest_m:
+                        newest, newest_m = f, m
+            run['report'] = str(newest) if newest else None
+            emit(f'[runner] Ortoni report: {run["report"]}' if newest
+                 else '[runner] this run produced no Ortoni report')
+            if summary['report_html']:
+                run['defectReport'] = summary['report_html']
+
+        n_def = len(summary['defects'])
+        emit('')
+        emit(f"[smart-run] done · {len(summary['updated'])} status(es) updated · "
+             f"{n_def} defect(s)" + (' · defect rows excluded from evidence' if n_def else ''))
+        finish(code2)
+
+    threading.Thread(target=orchestrate, daemon=True).start()
     return run_id
 
 

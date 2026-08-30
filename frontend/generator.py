@@ -751,6 +751,7 @@ import {{ ResponseValidator }} from '../../validators/responseValidator';
 import {{ ReportHelper }} from '../../utils/reportHelper';
 import {{ ContextStore }} from '../../utils/contextStore';
 import {{ AuthStrategyResolver }} from '../../auth/AuthStrategyResolver';
+import {{ HealMode }} from '../../utils/healMode';
 {mock_import}
 
 const excelName = '{excel_name}';
@@ -834,11 +835,44 @@ test.describe('{tag} Excel Driven API Tests', () => {{
                 // Validate Status
                 //--------------------------------------------
                 const expectedStatus = Number(row.expected?.status ?? row.ExpectedStatus);
-                expect(status, `Expected ${{expectedStatus}} but got ${{status}}`).toBe(expectedStatus);
+                // Smart Run capture pass: record what the service ACTUALLY returned
+                // instead of asserting. The accept/defect decision belongs to
+                // frontend/heal.py (proxy URL: any status; non-proxy: below 500;
+                // 5xx on a non-proxy URL becomes a defect and never reaches the
+                // excel), not to this spec. Outside a capture pass nothing changes.
+                const healCapture = HealMode.capturing();
+                if (healCapture) {{
+                    HealMode.record({{
+                        suite:          '{asset_dir}/{service}',
+                        excelName,
+                        sheetName,
+                        rowIndex:       index,
+                        rowName:        row.TestName,
+                        method:         row.Method,
+                        endpoint:       row.Endpoint,
+                        resolvedUrl:    request.url,
+                        proxy:          HealMode.isProxyUrl(request.url),
+                        expectedStatus,
+                        actualStatus:   status,
+                        elapsedMs:      response.elapsedMs,
+                        requestHeaders: HealMode.redactHeaders(request.headers),
+                        requestBody:    request.body,
+                        responseBody:   body,
+                        environment:    HealMode.environment(),
+                        capturedAt:     new Date().toISOString()
+                    }});
+                    testInfo.annotations.push({{
+                        type: 'Heal',
+                        description: `captured: expected ${{expectedStatus}}, actual ${{status}}`
+                            + (HealMode.isProxyUrl(request.url) ? ' (proxy endpoint)' : '')
+                    }});
+                }} else {{
+                    expect(status, `Expected ${{expectedStatus}} but got ${{status}}`).toBe(expectedStatus);
+                }}
                 //--------------------------------------------
                 // Validate Response Time
                 //--------------------------------------------
-                if (row.expected?.maxResponseMs !== undefined) {{
+                if (!healCapture && row.expected?.maxResponseMs !== undefined) {{
                     expect(response.elapsedMs).toBeLessThanOrEqual(row.expected.maxResponseMs);
                 }}
                 //--------------------------------------------
@@ -848,13 +882,15 @@ test.describe('{tag} Excel Driven API Tests', () => {{
                 // literal toMatchObject cannot, and resolvable relative paths would
                 // otherwise fail on those sentinels).
                 //--------------------------------------------
-                await ResponseValidator.validate(response, {{
-                    status: Number(row.ExpectedStatus)
-                }});
+                if (!healCapture) {{
+                    await ResponseValidator.validate(response, {{
+                        status: Number(row.ExpectedStatus)
+                    }});
+                }}
                 //--------------------------------------------
                 // Smart Comparator
                 //--------------------------------------------
-                if (body && row.ExpectedFile) {{
+                if (!healCapture && body && row.ExpectedFile) {{
                     const expectedFile = path.join(process.cwd(), row.ExpectedFile);
                     if (fs.existsSync(expectedFile)) {{
                         const expected = JSON.parse(fs.readFileSync(expectedFile, 'utf8'));
@@ -864,7 +900,7 @@ test.describe('{tag} Excel Driven API Tests', () => {{
                 //--------------------------------------------
                 // Contract Validation
                 //--------------------------------------------
-                if (body && row.ContractFile) {{
+                if (!healCapture && body && row.ContractFile) {{
                     try {{
                         await ContractValidator.validate(row.ContractFile, row.Endpoint, row.Method, status, body);
                     }} catch (err: any) {{
@@ -904,21 +940,21 @@ test.describe('{tag} Excel Driven API Tests', () => {{
                 //--------------------------------------------
                 // Governed negative-matrix assertions
                 //--------------------------------------------
-                if (['invalidJson', 'emptyPayload', 'missingMandatory', 'missingField', 'invalidField'].includes(row.PayloadMethod)) {{
+                if (!healCapture && ['invalidJson', 'emptyPayload', 'missingMandatory', 'missingField', 'invalidField'].includes(row.PayloadMethod)) {{
                     expect(status).toBe(Number(row.ExpectedStatus));
                 }}
 
                 const acceptHeader = row.headers?.Accept ?? row.headers?.accept ?? row.Accept;
                 const invalidAcceptHeaders = ['application/xml', 'text/html', 'text/plain', 'image/png', 'application/pdf'];
-                if (acceptHeader && invalidAcceptHeaders.includes(acceptHeader)) {{
+                if (!healCapture && acceptHeader && invalidAcceptHeaders.includes(acceptHeader)) {{
                     expect(status).toBe(Number(row.ExpectedStatus));
                 }}
 
-                if (['OPTIONS', 'HEAD', 'TRACE'].includes(row.Method.toUpperCase())) {{
+                if (!healCapture && ['OPTIONS', 'HEAD', 'TRACE'].includes(row.Method.toUpperCase())) {{
                     expect(status).toBe(Number(row.ExpectedStatus));
                 }}
 
-                if (row.Endpoint.includes('invalid') || row.Endpoint.includes('notfound') || row.Endpoint.includes('404')) {{
+                if (!healCapture && (row.Endpoint.includes('invalid') || row.Endpoint.includes('notfound') || row.Endpoint.includes('404'))) {{
                     expect(status).toBe(404);
                 }}
             }});
