@@ -1,7 +1,59 @@
 node_modules/
 test-results/
-reports/
+/reports/
 logs/
 .token-cache.json
 .env
 ~$*.xlsx
+
+# TestHub Studio additions
+frontend/.venv/
+frontend/drafts/
+frontend/__pycache__/
+ortoni-report*/
+# Anchored with a leading slash on purpose. These are the Studio's default OUTPUT
+# directories at the repo root; as bare patterns they also matched any nested dir
+# of the same name, which silently excluded most of samples/ from version control.
+/perf/
+/security/
+/mobile/
+/agentforce/
+/ai-agentic/
+/force-app/
+*.pyc
+.DS_Store
+
+# Verification scratch. A stray gate spec under src/tests is COLLECTED by
+# Playwright, so committing one makes every CI run fire a real k6/ZAP/garak scan.
+src/tests/gate-verify/
+src/tests/*-verify/
+# Same failure, wider net: the Studio emits its gate specs as <asset>.k6.spec.ts
+# under src/tests/<asset>/, so the *-verify patterns above never caught the ones
+# a normal Generate produces. CI runs `playwright test` with no MOCK, so a
+# committed gate spec fires a real scan on every push.
+src/tests/**/*.k6.spec.ts
+# NOTE: the Studio's other output under src/tests/ is named after whatever asset
+# the tester typed, so it CANNOT be pattern-matched without risking the committed
+# example suites (complex/, formExample/, portal/ ...). Those generated dirs are a
+# review responsibility: they point at live endpoints and turn CI red.
+
+# Local Salesforce CLI state — target-org, source tracking, org ids. Machine
+# state, not source; it differs per developer and per scratch org.
+/.sf/
+# Tool scan output. Regenerated on every run and large; the curated evidence
+# that is meant to be kept lives in samples/reports/.
+garak-runs/
+perf-summary-*.json
+perf-report-*.html
+zap-summary-*.json
+
+# Smart Run working state. .testhub/heal/<run-id>/ holds one JSON capture per
+# row from pass 1, and defect-reports/ holds the evidence pack for 5xx rows.
+# Both are per-run and per-machine; the evidence worth keeping is the Ortoni
+# report and the healed workbook, which are committed deliberately or not at all.
+/.testhub/
+/defect-reports/
+
+# IP-protected build pipeline (scripts/build-protected.sh)
+.build-venv/
+dist-protected/

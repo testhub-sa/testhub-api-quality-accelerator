@@ -1,4 +1,20 @@
-name: API Tests
+name: CI
+
+# Deterministic, offline CI for the API Automation Framework.
+#
+# The bundled example suites self-mock (each spins up an in-process contract
+# mock in beforeAll and restores BASE_URL in afterAll), so this job needs no
+# network access and no real secrets. It runs the framework suite exactly as
+# documented in docs/TESTHUB_READINESS.md:
+#
+#     npx cross-env ENVIRONMENT=dev playwright test   ->  132 passed, ~1.4s
+#
+# Note on Node version: the repo is dev-tested on Node 26, but CI pins the
+# current LTS (Node 20) for stability. The only dependency with a floor above
+# 18 is cross-env@10 (requires Node >=20.11); setup-node's "20" resolves to the
+# latest 20.x, which satisfies it. All other deps (@playwright/test, ts-node,
+# typescript, @types/node) are Node-20 compatible. Bump to 22 only if a future
+# dependency demands it.
 
 on:
   push:
@@ -6,71 +22,96 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Target environment'
-        required: true
-        default: 'dev'
-        type: choice
-        options: [dev, qa, sit]
 
 jobs:
-  test:
+  framework-tests:
+    name: Deterministic framework suite (offline)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    strategy:
-      fail-fast: false
-      matrix:
-        env: [dev, qa]
-
+    timeout-minutes: 20
+    env:
+      ENVIRONMENT: dev
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: '20'
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run API Tests (${{ matrix.env }})
-        run: npm run test:${{ matrix.env }}
-        env:
-          ENV: ${{ matrix.env }}
+      - name: Install Playwright browser (chromium)
+        # The suites are API/request tests and do not launch a browser, but we
+        # install chromium so `playwright test` never blocks on a missing
+        # browser if a UI project is added later. --with-deps pulls OS libs.
+        run: npx playwright install --with-deps chromium
 
-          # Base URL — one secret per environment (BASE_URL_dev / BASE_URL_qa)
-          BASE_URL: ${{ matrix.env == 'dev' && secrets.BASE_URL_dev || secrets.BASE_URL_qa }}
+      - name: Seed placeholder .env (no real secrets)
+        # .env is git-ignored, so a fresh checkout has none. The deterministic
+        # suite only needs the committed placeholders from .env.example; the
+        # self-mocks ignore the values entirely.
+        run: cp .env.example .env
 
-          # API Key auth
-          API_KEY: ${{ secrets.API_KEY }}
-          API_KEY_HEADER: ${{ vars.API_KEY_HEADER }}
+      - name: Run deterministic framework suite
+        # Fails the job on any test failure (default non-zero exit propagates).
+        run: npx cross-env ENVIRONMENT=dev playwright test
 
-          # Basic auth
-          BASIC_USERNAME: ${{ secrets.BASIC_USERNAME }}
-          BASIC_PASSWORD: ${{ secrets.BASIC_PASSWORD }}
+      - name: Smart Run contract (healMode.ts <-> heal.py)
+        # The seam between the two halves of Smart Run is a directory of JSON
+        # files, so it crosses a language boundary: the TypeScript side can
+        # compile perfectly while writing a shape the Python side never reads.
+        # Neither tsc nor the pytest job can see that. It runs HERE because this
+        # is the job with node and ts-node; the Studio job is python-only.
+        run: |
+          python -m pip install --quiet openpyxl
+          python frontend/tests/test_heal_contract.py
 
-          # OAuth2 — one secret per environment
-          OAUTH2_TOKEN_URL: ${{ matrix.env == 'dev' && secrets.OAUTH2_TOKEN_URL_dev || secrets.OAUTH2_TOKEN_URL_qa }}
-          CLIENT_ID: ${{ matrix.env == 'dev' && secrets.CLIENT_ID_dev || secrets.CLIENT_ID_qa }}
-          CLIENT_SECRET: ${{ matrix.env == 'dev' && secrets.CLIENT_SECRET_dev || secrets.CLIENT_SECRET_qa }}
-          OAUTH2_SCOPE: ${{ vars.OAUTH2_SCOPE }}
-
-      - name: Upload Ortoni HTML Report
+      - name: Keep the Ortoni report as evidence
+        # Runs even when the suite fails — a failed run is precisely when
+        # someone needs the report, and Playwright/Ortoni write it either way.
+        # Without this the pipeline generates the evidence and discards it,
+        # which is an odd thing for a platform whose argument is that the work
+        # can be proven.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: ortoni-report-${{ matrix.env }}
-          path: reports/ortoni-report-${{ matrix.env }}/
+          name: ortoni-report-${{ github.run_number }}
+          path: |
+            ortoni-report/
+            test-results/
           retention-days: 14
+          if-no-files-found: warn
 
-      - name: Upload Summary JSON
-        if: always()
-        uses: actions/upload-artifact@v4
+  studio-tests:
+    name: Studio engine suite (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          name: summary-${{ matrix.env }}
-          path: reports/summary-${{ matrix.env }}-*.json
-          retention-days: 14
+          python-version: '3.12'
+
+      - name: Install Studio dependencies
+        # Matches SETUP.md section 6. No requirements.txt on purpose — the
+        # Studio has exactly two runtime dependencies and pinning them in a
+        # third place is another thing to drift.
+        run: python -m pip install --quiet flask openpyxl pytest
+
+      - name: Run Studio engine suite
+        # These assert the things that decide whether generated assets can be
+        # trusted: determinism, no invented HTTP status codes, no secret
+        # literals, the overwrite guard that stops a regenerate destroying
+        # hand-edited tests, and that every engine's preflight degrades rather
+        # than raising on a machine without the tooling.
+        #
+        # They ran only on a developer's laptop until now, which meant CI could
+        # be green while every one of those guarantees was broken — the exact
+        # failure the guarantees exist to prevent.
+        run: python -m pytest frontend/tests -q

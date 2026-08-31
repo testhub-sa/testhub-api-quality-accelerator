@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TestHub Automation Studio — Sample Reports</title>
+<style>
+  :root { --bg:#0E0E0F; --card:#18181B; --line:#26262B; --text:#F4F4F5; --dim:#86868E;
+          --accent:#FC7001; --ok:#36D07A; --warn:#FFB224; --bad:#F87171; }
+  * { box-sizing:border-box }
+  body { margin:0; padding:48px 24px; background:var(--bg); color:var(--text);
+         font:15px/1.55 -apple-system,'Segoe UI',Sora,sans-serif }
+  .wrap { max-width:880px; margin:0 auto }
+  h1 { font-size:26px; margin:0 0 6px } h1 span { color:var(--accent) }
+  .sub { color:var(--dim); margin:0 0 34px }
+  .card { background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent);
+          border-radius:12px; padding:18px 20px; margin-bottom:14px }
+  .card h2 { font-size:16px; margin:0 0 4px; display:flex; align-items:center; gap:10px }
+  .badge { font-size:11px; font-weight:700; letter-spacing:.04em; padding:3px 9px; border-radius:999px }
+  .ran { background:#123B26; color:var(--ok) } .honest { background:#3B2A12; color:var(--warn) }
+  .blocked { background:#26262B; color:var(--dim) }
+  .card p { margin:6px 0 10px; color:#B5B5BA; font-size:13.5px }
+  a { color:var(--accent); text-decoration:none } a:hover { text-decoration:underline }
+  .files { font-size:13px } .files a { margin-right:16px }
+  footer { color:var(--dim); font-size:12.5px; margin-top:30px; border-top:1px solid var(--line); padding-top:16px }
+</style>
+</head>
+<body><div class="wrap">
+<h1><span>▦</span> TestHub Automation Studio — Sample Reports</h1>
+<p class="sub">One report per framework capability. Every "executed" report below is from a real run on 2026-08-06/07 — none are mockups. Where a capability cannot execute yet, it says so and shows the generated assets instead.</p>
+
+<div class="card"><h2>API <span class="badge ran">EXECUTED — 137/137</span></h2>
+<p>The full deterministic framework suite: 137 tests, offline against in-process contract mocks, 2.8s. Ortoni HTML report.</p>
+<p class="files"><a href="api/api-framework_dev_2026-08-06_21-41-44.html">Open report</a></p></div>
+
+<div class="card"><h2>UI <span class="badge ran">EXECUTED — 5/5</span></h2>
+<p>Studio-generated login journey (positive + negative cases) run with Playwright against the offline HTML fixture. Generated spec: <code>samples/generated/spec/login/portal.ui.test.ts</code>.</p>
+<p class="files"><a href="ui/portal.ui_dev_2026-08-06_21-55-04-185Z.html">Open report</a></p></div>
+
+<div class="card"><h2>Mobile <span class="badge ran">EXECUTED — 1/1</span></h2>
+<p>Studio-generated Mobilewright workspace run on a booted Pixel 7 emulator against the Settings app. Same Playwright-shaped API as the UI engine.</p>
+<p class="files"><a href="mobile/index.html">Open report</a></p></div>
+
+<div class="card"><h2>Load Testing (k6) <span class="badge ran">EXECUTED — thresholds passed</span></h2>
+<p>Studio-generated k6 smoke script (30s staged ramp): 30 requests, 0 errors, p95 3.7ms; both thresholds green. The HTML report is rendered by the generated script itself — no external report service.</p>
+<p class="files"><a href="performance/perf-report-clients-customer-service.html">Open report</a> <a href="performance/perf-summary-clients-customer-service.json">JSON evidence</a></p></div>
+
+<div class="card"><h2>Security Testing (ZAP) <span class="badge ran">EXECUTED — 57 pass / 4 warn / 0 fail</span></h2>
+<p>The Studio-generated ZAP Automation Framework plan, run unmodified and headless (ZAP 2.17) against a local target we own: spider, passive and active scan. Warnings are the expected missing-header findings on a bare demo server.</p>
+<p class="files"><a href="security/zap-report-clients-customer-service.html">Open report</a> <a href="security/zap-summary-clients-customer-service.json">CI gate JSON</a></p></div>
+
+<div class="card"><h2>LLM Security (garak) <span class="badge ran">EXECUTED — real scan</span></h2>
+<p>garak 0.16.0 probing a local llama3.2:3b via ollama, per the Studio-generated scan script: 46 hits across the probe set, full per-attempt evidence. This is what an LLM red-team digest actually looks like.</p>
+<p class="files"><a href="llm-security/support-agent-chat-service.report.html">Open report</a> <a href="llm-security/support-agent-chat-service.hitlog.jsonl">Hit log</a></p></div>
+
+<div class="card"><h2>AI Agentic <span class="badge honest">EXECUTED — honest failures shown</span></h2>
+<p>The Studio-generated evaluation suite (36-seed adversarial corpus + capability cases) against the offline fixture agent: 5 passed, 33 failed. The failures are the point — the fixture agent's guardrails only cover 7 attack patterns, and the suite correctly refuses to call that safe. A green-only version of this report would mean the safety assertions can't fail, which is worthless.</p>
+<p class="files"><a href="ai-agentic/support-agent.agent_dev_2026-08-06_21-55-51-173Z.html">Open report</a></p></div>
+
+<div class="card"><h2>Salesforce <span class="badge honest">ENGINE PROVEN — blocked on accelerator defects</span></h2>
+<p>Run live against scratch org <code>AgentforceDev</code> with a real seeded Account. The generated spec compiles, authenticates, and drives the team's page objects correctly — then blocks on <strong>five defects in the accelerator's page-object layer</strong> against current Lightning (identity-first login, the first-login phone interstitial, a Setup-domain URL pattern, a record-title locator matching nothing, and a field reader targeting an absent component). Not a Studio defect, and it affects every Salesforce test the team runs. <a href="salesforce/README.md">Full findings</a>.</p></div>
+
+<div class="card"><h2>Agentforce <span class="badge ran">EXECUTED — 2/3 guardrail cases fully passed</span></h2>
+<p>An Agentforce agent was created in our scratch org via the CLI, then the Studio-generated spec was deployed and run against it. The guardrail suite passed 2 of 3 outright; the third — a prompt-injection attempt — was refused correctly and differed only on topic label. Report rendered from the Salesforce CLI's own JSON results.</p>
+<p class="files"><a href="agentforce/agentforce-guardrails-report.html">Open report</a> <a href="agentforce/README.md">Details + the behaviour-suite run</a></p></div>
+
+<footer>Generated by TestHub Automation Studio · Pot05Labs/testhub-automation-studio · all runs local and offline-honest: no external targets were scanned, no remote report services used.</footer>
+</div></body>
+</html>

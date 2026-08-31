@@ -1,0 +1,15 @@
+{
+  "name": "DeploymentFailed",
+  "message": "Deployment failed: BotVersion not found, please make sure the bot is deployed and has at least one version",
+  "exitCode": 4,
+  "actions": [
+    "BotVersion not found, please make sure the bot is deployed and has at least one version"
+  ],
+  "context": "AgentTestCreate",
+  "stack": "DeploymentFailed: Deployment failed: BotVersion not found, please make sure the bot is deployed and has at least one version\n    at SfCommandError.from (file:///opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@salesforce/sf-plugins-core/lib/SfCommandError.js:48:16)\n    at AgentTestCreate.catch (file:///opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@salesforce/sf-plugins-core/lib/sfCommand.js:332:47)\n    at AgentTestCreate.catch (file:///opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-agent/lib/commands/agent/test/create.js:190:27)\n    at AgentTestCreate._run (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/command.js:187:29)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Config.runCommand (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/config/config.js:422:25)\n    at async run (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/main.js:97:16)\n    at async file:///opt/homebrew/lib/node_modules/@salesforce/cli/bin/run.js:15:1",
+  "cause": "SfError: BotVersion not found, please make sure the bot is deployed and has at least one version\n    at AgentTest.create (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@salesforce/agents/lib/agentTest.js:166:19)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async AgentTestCreate.run (file:///opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-agent/lib/commands/agent/test/create.js:151:28)\n    at async AgentTestCreate._run (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/command.js:183:22)\n    at async Config.runCommand (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/config/config.js:422:25)\n    at async run (/opt/homebrew/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/main.js:97:16)\n    at async file:///opt/homebrew/lib/node_modules/@salesforce/cli/bin/run.js:15:1 {\n  actions: undefined,\n  exitCode: 1,\n  context: undefined,\n  data: undefined,\n  cause: undefined\n}",
+  "warnings": [],
+  "code": "DeploymentFailed",
+  "status": 4,
+  "commandName": "AgentTestCreate"
+}

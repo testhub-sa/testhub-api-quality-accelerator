@@ -21,9 +21,28 @@ export class AuthStrategyResolver {
 
         switch (authType?.trim().toLowerCase()) {
 
+            // case 'apikey':
+            //     return new ApiKeyAuth({
+            //         apiKey:     process.env.API_KEY!,
+            //         headerName: process.env.API_KEY_HEADER || 'x-api-key'
+            //     });
             case 'apikey':
+                console.log("================================");
+                console.log("API_KEY =", process.env.API_KEY);
+                console.log("HEADER =", process.env.API_KEY_HEADER);
+                console.log("================================");
+
                 return new ApiKeyAuth({
-                    apiKey:     process.env.API_KEY!,
+                    apiKey: process.env.API_KEY!,
+                    headerName: process.env.API_KEY_HEADER || 'x-api-key'
+                });
+
+            // Negative-test variant: sends a deliberately wrong key so the
+            // server responds 401. Used by the "Invalid API Key" scenario.
+            case 'apikeyinvalid':
+            case 'invalidapikey':
+                return new ApiKeyAuth({
+                    apiKey: 'invalid-key-000',
                     headerName: process.env.API_KEY_HEADER || 'x-api-key'
                 });
 
